@@ -19,18 +19,22 @@ jobs:
       - name: 档案来路自检（无出处数字即失败）
         run: |
           python - <<'PY'
+          import os
           from drive_gate import profile
-          prof = profile.load(profile.default_dir() + "/rav4_2026.json")
+          p = os.path.join(profile.VEHICLES_DIR, "rav4_2026.json")
+          prof = profile.load(p)
           print("已核实条目：", profile.validate(prof, "rav4_2026.json"))
           print("模型未知项：", profile.unknown_fields(prof))
           PY
       - name: 无来源头的记录必须被拒（不留实验通道）
         run: |
           python - <<'PY'
+          import os
           from drive_gate import shadow, profile
-          open("/tmp/bad.jsonl", "w").write('{"speed_kmh": 100, "distance_m": 30}\n')
+          feed = "/tmp/bad.jsonl"
+          open(feed, "w").write('{"speed_kmh": 100, "distance_m": 30}\n')
           try:
-              shadow.run(profile.default_dir() + "/rav4_2026.json", "/tmp/bad.jsonl")
+              shadow.run(os.path.join(profile.VEHICLES_DIR, "rav4_2026.json"), feed)
           except shadow.InputError as e:
               print("拒收 OK：", e)
           else:
@@ -50,16 +54,24 @@ jobs:
       - run: python -m venv .venv-test && .venv-test/bin/pip install -q dist/*.whl
       - name: 仓库外运行 CLI
         run: |
+          V="$GITHUB_WORKSPACE/.venv-test/bin/drive-gate"
           cd /
-          /home/runner/work/drive-gate-rav4/drive-gate-rav4/.venv-test/bin/drive-gate profiles | tee /tmp/out.txt
+          "$V" profiles | tee /tmp/out.txt
           grep -q "rav4_2026" /tmp/out.txt
           grep -q "实测反算" /tmp/out.txt
-          /home/runner/work/drive-gate-rav4/drive-gate-rav4/.venv-test/bin/drive-gate check
+          "$V" check
       - name: wheel 内含车辆档案（package-data 生效）
-        run: python -c "import zipfile,glob;w=glob.glob('dist/*.whl')[0];ns=[n for n in zipfile.ZipFile(w).namelist() if n.startswith('drive_gate/vehicles/')];print(len(ns),'份档案随包发布');assert len(ns)>=10"
+        run: |
+          python - <<'PY'
+          import glob, zipfile
+          w = glob.glob("dist/*.whl")[0]
+          ns = [n for n in zipfile.ZipFile(w).namelist() if n.startswith("drive_gate/vehicles/")]
+          print(len(ns), "份档案随包发布：", [n.split("/")[-1] for n in ns][:4])
+          assert len(ns) >= 10, "档案没打进 wheel"
+          PY
 
   real-data:
-    # 真实行驶记录通路：公开 MIT 数据集 → sha256 逐字节校验 → 分帧 → capnp 解析
+    # 真实行驶记录通路：公开 MIT 数据集 → sha256 逐字节校验 → 解压 → 分帧 → capnp → CAN
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -68,67 +80,62 @@ jobs:
           python-version: "3.12"
       - run: git clone --depth 1 https://github.com/commaai/opendbc.git /tmp/opendbc
       - run: pip install -e ".[dev,data]"
-      - name: 解析一段真实记录并断言可校验、可分帧、可解出 CAN
-        env:
-          OPENDBC: /tmp/opendbc
+      - name: 分段自证（校验/分帧 与 capnp 解析分开报因）
         run: |
           python - <<'PY'
-          import json, os, traceback
+          import json, os, sys, traceback
           from drive_gate import segments, rlog, profile
 
 
-          def note(msg):
-              print("::notice::%s" % msg)
+          def note(m):
+              print("::notice::%s" % m, flush=True)
 
 
-          try:
-              _run()
-          except Exception:
-              tb = traceback.format_exc()
-              print(tb)
-              print("::error::real-data 失败：" + tb.strip().splitlines()[-1][:200])
-              raise SystemExit(1)
+          def run():
+              db = segments.load()
+              entry = db["TOYOTA_RAV4_TSS2"][0]
+              note("选中段 %s → %s（平台共 %d 段）" % (entry, rlog.segment_path(entry), len(db["TOYOTA_RAV4_TSS2"])))
 
+              got = rlog.fetch_segment(entry, "/tmp/segcache")
+              note("下载 %d B ｜ sha256_ok=%s ｜ 类型=%s" % (got["bytes"], got["sha256_ok"], got["kind"]))
+              assert got["sha256_ok"] is True, "sha256 与 LFS 指针不符 → 传输损坏，数据判废"
 
-          def _run():
+              raw = rlog.zstd_decompress(got["blob"])
+              note("解压 %d → %d B" % (got["bytes"], len(raw)))
+              fr = rlog.frame_messages(raw)
+              note("分帧 n=%d ｜ 填充=%d ｜ 残字节=%d ｜ 首帧长度=%d"
+                   % (fr["n"], fr["filler"], fr["bytes_left"], len(fr["messages"][0]) if fr["messages"] else -1))
+              assert fr["n"] > 1000, "分帧只有 %d 条，说明 rlog 的分帧假设不成立" % fr["n"]
 
-          db = segments.load()
-          entry = db["TOYOTA_RAV4_TSS2"][0]
-          note("选中段 %s → %s" % (entry, rlog.segment_path(entry)))
-
-          # 第一段：下载 + 逐字节校验 + 解压 + 分帧（与 pycapnp 无关，必须过）
-          got = rlog.fetch_segment(entry, "/tmp/segcache")
-          raw = rlog.zstd_decompress(got["blob"])
-          fr = rlog.frame_messages(raw)
-          note("校验 sha256_ok=%s 压缩=%dB 解压=%dB" % (got["sha256_ok"], got["bytes"], len(raw)))
-          note("分帧 n=%d filler=%d 残字节=%d" % (fr["n"], fr["filler"], fr["bytes_left"]))
-          assert got["sha256_ok"] is True, "sha256 与 LFS 指针不符"
-          assert fr["n"] > 1000, "分帧数异常：%s" % fr["n"]
-
-          # 第二段：capnp 解析。崩/不可用时打印原因再退出，别只留一个 exit 1
-          cap = os.path.join("/tmp/opendbc", "opendbc", "car")
-          note("capnp 探测 = %s" % rlog.probe_capnp(cap))
-          try:
+              cap = "/tmp/opendbc/opendbc/car"
+              note("capnp 探测 = %s" % rlog.probe_capnp(cap))
               sch = rlog.load_schema("/tmp/opendbc")
               can = rlog.read_can(sch, fr["messages"])
-          except Exception as e:
-              print("schema 解析失败：", type(e).__name__, e)
-              traceback.print_exc()
-              raise SystemExit(2)
-          ids = sorted({r[2] for r in can["can"]})[:12]
-          print("事件类型 =", can["event_kinds"])
-          note("CAN 行=%d 解析失败条=%d 事件种类=%s" % (can["n_can_rows"], can["parse_errors"], can["event_kinds"]))
-          print("CAN ID 样本 =", [hex(i) for i in ids])
-          assert "can" in can["event_kinds"], "没有 can 事件"
-          assert can["n_can_rows"] > 1000, "没解出 CAN 报文：%s" % can["n_can_rows"]
-          assert len({r[2] for r in can["can"]}) > 5, "CAN ID 过少，可能解析错位"
+              note("事件种类=%s ｜ CAN 行=%d ｜ 解析失败=%d"
+                   % (can["event_kinds"], can["n_can_rows"], can["parse_errors"]))
+              ids = sorted({r[2] for r in can["can"]})
+              note("唯一 CAN ID 数=%d 样本=%s" % (len(ids), [hex(i) for i in ids[:8]]))
+              assert can["event_kinds"].get("can", 0) > 100, "can 事件太少：%s" % can["event_kinds"]
+              assert can["n_can_rows"] > 1000, "没解出 CAN 报文"
+              assert len(ids) > 5, "CAN ID 过少，可能解析错位"
 
-          # 第三段：用该平台自己的 DBC 试着解速度；解不出就打印真实信号名（不猜）
-          prof = json.load(open(os.path.join(profile.VEHICLES_DIR, "toyota_rav4_tss2.json"), encoding="utf-8"))
-          names = prof.get("capability", {}).get("dbc") or []
-          files = rlog.dbc_files("/tmp/opendbc", names)
-          print("平台 DBC =", names, "→ 命中文件", [os.path.basename(f) for f in files])
-          if files:
-              dec = rlog.decode_speed(files[0], can["can"])
-              print("速度候选信号 =", dec["candidates"], "| 解出行数 =", dec.get("n_rows"))
+              # 平台自己的 DBC（来自 opendbc 的 dbc_dict，不凭记忆写报文 ID）
+              prof = json.load(open(os.path.join(profile.VEHICLES_DIR, "toyota_rav4_tss2.json"), encoding="utf-8"))
+              names = prof.get("capability", {}).get("dbc") or []
+              files = rlog.dbc_files("/tmp/opendbc", names)
+              note("平台 DBC=%s → 命中 %s" % (names, [os.path.basename(f) for f in files]))
+              if files:
+                  dec = rlog.decode_speed(files[0], can["can"])
+                  note("速度候选信号=%s ｜ 解出行数=%s" % (dec["candidates"], dec.get("n_rows")))
+                  if not dec["candidates"]:
+                      print("::warning::该 DBC 里没有名字匹配的速度信号，列真实信号名供人工挑选：%s"
+                            % dec["signal_names"][:20])
+
+          try:
+              run()
+          except Exception:
+              tb = traceback.format_exc()
+              sys.stdout.write(tb)
+              print("::error::real-data 失败：%s" % tb.strip().splitlines()[-1][:220], flush=True)
+              raise SystemExit(1)
           PY
