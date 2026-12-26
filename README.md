@@ -80,8 +80,12 @@ drive-gate shadow runs/day1.jsonl --out runs/day1.receipt.json
   - 本机：`pycapnp` 连**不含任何外部导入**的极简 schema 都会让进程 abort（0xC0000409），换 2.3.0/2.2.1 一样 → 属 wheel 与这台 Python 的兼容问题，与数据、与 schema 内容都无关。
   - CI（Linux）：真实失败原因是 `car.capnp` 里 `import "/include/c++.capnp"` 需要 `-I` 搜索根，而我第一版探测没传 `imports`（报 `Import failed: /include/c++.capnp`）。opendbc 自带 `opendbc/car/include/c++.capnp`，`import_roots()` 把它和 pycapnp 目录一起给出即可。已实测通过的是取址与完整性：LFS 指针换真地址、下载 1,208,791 B、**sha256 与指针逐字节一致**、zstd 解出 5,841,024 B。报文读取按官方 `opendbc/car/logreader.py` 的写法交给 `Event.read_multiple_bytes`（我一开始自己加了“4 字节长度前缀”的分帧假设，实测走不通，已删除）；解析本身在 Linux runner 上由 CI 的 `real-data` job 真跑。
 - **法规下界只覆盖美国轻型车**：欧洲市场等价条款（ECE R13-H）我还没核对原文，所以没写进档案。
-- **DBC 有两个缺口，都写进档案而不是糊过去**：① `*_generated.dbc` 不在 clone 里（opendbc 的 `opendbc/dbc/README.md` 说明：生成态输出放在仓库根，需先跑 `opendbc/dbc/generator/generator.py`），所以像 `hyundai_canfd_generated` 这类现在匹配不到文件；② 继承自基类默认值的 DBC 名**不等于该平台自己的声明**——例如 `RAM_1500_5TH_GEN` 会拿到 Chrysler 基类里 Pacifica 的报文名，档案里 `dbc_source=class-default` 并带警示，上车前必须逐平台核对。
-- **前车间距不在 CAN 上**：需要视觉或雷达提供；没有这个量就按"无目标"处理，不编一个距离出来。
+- **DBC 有两个缺口，都写进档案而不是糊过去**：① `*_generated.dbc` 不在 clone 里（opendbc 的 `opendbc/dbc/README.md` 说明：生成态输出放在仓库根，需先跑 `opendbc/dbc/generator/generator.py`），所以像 `hyundai_canfd_generated`、`toyota_nodsu_pt_generated` 这类现在匹配不到文件；② 继承自基类默认值的 DBC 名**不等于该平台自己的声明**——例如 `RAM_1500_5TH_GEN` 会拿到 Chrysler 基类里 Pacifica 的报文名，档案里 `dbc_source=class-default` 并带警示，上车前必须逐平台核对。
+- **前车间距在哪：分两种情况，别一概而论**（原先我写"不在 CAN 上"，被 CI 实测证伪）。
+  雷达总线的 DBC 里它是**真实报文信号**：`toyota_tss2_adas.dbc` 解出的信号名包括
+  `LONG_DIST`、`LAT_DIST`、`REL_SPEED`、`REL_ACCEL`、`SCORE`、`VALID`
+  （CI 的 `real-data` job 打印出来的真实清单）。接入该总线就能直接读距离；
+  没接入或未解码到该信号时，才按"无目标"处理——不编一个距离出来。
 - **不做的声称**：不说"已认证"、不说"符合 ISO 26262"、不给"安全提升 X%"。这里只有可复算的判定、可追溯的出处，和会拦人的门。
 
 ## 依赖与许可
