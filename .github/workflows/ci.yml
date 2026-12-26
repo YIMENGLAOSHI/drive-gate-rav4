@@ -79,7 +79,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: git clone --depth 1 https://github.com/commaai/opendbc.git /tmp/opendbc
-      - run: pip install -e ".[dev,data]"
+      # cantools 属于 [can]（上车采集）extra，但解 DBC 也要它——这里显式装上
+      - run: pip install -e ".[dev,data]" cantools
       - name: 分段自证（校验/分帧 与 capnp 解析分开报因）
         run: |
           python - <<'PY'
