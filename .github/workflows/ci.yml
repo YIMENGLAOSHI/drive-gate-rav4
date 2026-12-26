@@ -76,22 +76,38 @@ jobs:
           import json, os, traceback
           from drive_gate import segments, rlog, profile
 
+
+          def note(msg):
+              print("::notice::%s" % msg)
+
+
+          try:
+              _run()
+          except Exception:
+              tb = traceback.format_exc()
+              print(tb)
+              print("::error::real-data 失败：" + tb.strip().splitlines()[-1][:200])
+              raise SystemExit(1)
+
+
+          def _run():
+
           db = segments.load()
           entry = db["TOYOTA_RAV4_TSS2"][0]
-          print("选中段 =", entry, "→", rlog.segment_path(entry))
+          note("选中段 %s → %s" % (entry, rlog.segment_path(entry)))
 
           # 第一段：下载 + 逐字节校验 + 解压 + 分帧（与 pycapnp 无关，必须过）
           got = rlog.fetch_segment(entry, "/tmp/segcache")
           raw = rlog.zstd_decompress(got["blob"])
           fr = rlog.frame_messages(raw)
-          print("校验 sha256_ok =", got["sha256_ok"], "| 压缩", got["bytes"], "B → 解压", len(raw), "B")
-          print("分帧 =", fr["n"], "| 填充 =", fr["filler"], "| 残字节 =", fr["bytes_left"])
+          note("校验 sha256_ok=%s 压缩=%dB 解压=%dB" % (got["sha256_ok"], got["bytes"], len(raw)))
+          note("分帧 n=%d filler=%d 残字节=%d" % (fr["n"], fr["filler"], fr["bytes_left"]))
           assert got["sha256_ok"] is True, "sha256 与 LFS 指针不符"
           assert fr["n"] > 1000, "分帧数异常：%s" % fr["n"]
 
           # 第二段：capnp 解析。崩/不可用时打印原因再退出，别只留一个 exit 1
           cap = os.path.join("/tmp/opendbc", "opendbc", "car")
-          print("capnp 探测 =", rlog.probe_capnp(cap))
+          note("capnp 探测 = %s" % rlog.probe_capnp(cap))
           try:
               sch = rlog.load_schema("/tmp/opendbc")
               can = rlog.read_can(sch, fr["messages"])
@@ -101,7 +117,7 @@ jobs:
               raise SystemExit(2)
           ids = sorted({r[2] for r in can["can"]})[:12]
           print("事件类型 =", can["event_kinds"])
-          print("CAN 行数 =", can["n_can_rows"], "| 解析失败条数 =", can["parse_errors"])
+          note("CAN 行=%d 解析失败条=%d 事件种类=%s" % (can["n_can_rows"], can["parse_errors"], can["event_kinds"]))
           print("CAN ID 样本 =", [hex(i) for i in ids])
           assert "can" in can["event_kinds"], "没有 can 事件"
           assert can["n_can_rows"] > 1000, "没解出 CAN 报文：%s" % can["n_can_rows"]
