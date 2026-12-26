@@ -2,6 +2,22 @@
 
 一句话：**给任意车型生成"有出处"的车辆参数档案，在车上只做影子判定并留下可复算记录；大模型只提建议，拿不到执行权。**
 
+## 三个拿取入口（都已发布并回验）
+
+| 入口 | 地址 | 说明 |
+|---|---|---|
+| PyPI | `pip install drive-gate` | https://pypi.org/project/drive-gate/0.1.0/ ｜ 已在干净 venv 里装好并在仓库外跑通 |
+| GitHub Release | https://github.com/YIMENGLAOSHI/drive-gate-rav4/releases/tag/v0.1.0 | 含 **`drive-gate-0.1.0-offline-bundle.zip`**（3,572,468 B，内含全部依赖 wheel，断网可装）+ wheel + sdist；上传后逐个回下载比哈希，一致 |
+| Zenodo（可引用，有 DOI） | https://doi.org/10.5281/zenodo.25658621 | 同一批文件的存档版；concept DOI `10.5281/zenodo.25658620` |
+
+断网内网装法（实测过，不靠 `--no-index` 之外任何东西）：
+
+```bash
+unzip drive-gate-0.1.0-offline-bundle.zip && cd drive-gate-0.1.0-offline-bundle
+pip install --no-index --find-links . drive-gate
+drive-gate check
+```
+
 不需要有车，也不需要你相信任何"经验值"。
 
 ## 30 秒跑起来
