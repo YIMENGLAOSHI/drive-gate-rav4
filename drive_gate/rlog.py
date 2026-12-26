@@ -179,7 +179,10 @@ def probe_capnp(opendbc: str, timeout: int = 90) -> dict:
     必须与 load_schema 用同一套 imports——此前探测没传 imports，
     导致把"缺 -I 路径"误判成"pycapnp 这台机器上坏了"。
     """
-    roots = import_roots(opendbc)
+    try:
+        roots = import_roots(opendbc)
+    except RlogError as e:                     # 探测只报告，不把宿主调用方带崩
+        return {"usable": False, "why": str(e)[:160], "roots": []}
     code = ("import os,sys,capnp;capnp.remove_import_hook();"
             "R=sys.argv[2:];"
             "capnp.load(os.path.join(sys.argv[1],'car.capnp'),imports=R);"
@@ -203,60 +206,6 @@ def load_schema(opendbc: str):
     import capnp
     capnp.remove_import_hook()
     return capnp.load(os.path.join(cap, "rlog.capnp"), imports=import_roots(opendbc))
-
-
-def read_events(mod, dat: bytes, limit: int = 10 ** 7) -> dict:
-    """读 rlog。做法与 opendbc/car/logreader.py 一致：`Event.read_multiple_bytes(dat)`。
-
-    这里刻意**不自己按长度分帧**：rlog 是 capnp 报文的串联，长度前缀是我一开始凭空加的假设，
-    实测对不上（第一条 71B、第二条 740B 之后就走飞了）。官方读法直接交给 capnp 自己走边界。
-    `mod` 由调用方传入（便于离线注入假 schema 做单元验证）。
-    """
-    kinds, can_rows, corrupted = {}, [], 0
-    try:
-        for i, ev in enumerate(mod.Event.read_multiple_bytes(dat)):
-            if i >= limit:
-                break
-            w = ev.which()
-            kinds[w] = kinds.get(w, 0) + 1
-            if w == "can":
-                for j, c in enumerate(ev.can):
-                    can_rows.append((i, j, c.address, bytes(c.dat), c.src, c.busTimeDEPRECATED))
-    except Exception as exc:                       # 尾部损坏报文：官方也只是告警后停止
-        corrupted += 1
-        kinds["_corrupted_" + type(exc).__name__] = kinds.get("_corrupted_" + type(exc).__name__, 0) + 1
-    return {"event_kinds": kinds, "can": can_rows, "n_events": sum(
-        v for k, v in kinds.items() if not k.startswith("_")), "corrupted": corrupted}
-
-
-def probe_capnp(opendbc: str, timeout: int = 90) -> dict:
-    """子进程里试载入 schema：pycapnp 某些 wheel 会**硬崩**（进程直接 0xC0000409），
-    同进程内 try/except 抓不住，只能靠退出码判定。崩了就如实报 unusable。"""
-    code = ("import os,sys,capnp;capnp.remove_import_hook();"
-            "capnp.load(os.path.join(sys.argv[1],'car.capnp'));"
-            "capnp.load(os.path.join(sys.argv[1],'rlog.capnp'),imports=[sys.argv[1]]);"
-            "print('CAPNP_OK')")
-    try:
-        r = subprocess.run([sys.executable, "-u", "-c", code, opendbc],
-                           capture_output=True, text=True, timeout=timeout)
-    except Exception as e:
-        return {"usable": False, "why": type(e).__name__, "stderr": str(e)[:200]}
-    return {"usable": "CAPNP_OK" in (r.stdout or ""), "exit": r.returncode,
-            "stderr": (r.stderr or "").strip()[-300:]}
-
-
-def load_schema(opendbc: str):
-    cap = os.path.join(opendbc, "opendbc", "car")
-    if not os.path.isdir(cap):
-        raise RlogError("找不到 opendbc 的 car 目录：%s" % cap)
-    p = probe_capnp(cap)
-    if not p["usable"]:
-        raise RlogError("pycapnp 在本机不可用（子进程退出码 %s）。%s\n"
-                        "这不是数据问题：schema 与分帧都已验证可读，换可用的 pycapnp（或在 Linux runner 上跑）即可。"
-                        % (p.get("exit"), p.get("stderr") or ""))
-    import capnp
-    capnp.remove_import_hook()
-    return capnp.load(os.path.join(cap, "rlog.capnp"), imports=[cap])
 
 
 def dbc_files(opendbc: str, names) -> list:
