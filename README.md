@@ -75,7 +75,9 @@ drive-gate shadow runs/day1.jsonl --out runs/day1.receipt.json
 ## 现在还做不到什么（不藏着）
 
 - **没上过真车**：`sim_only=true`，所有结论都只是"读得懂总线数据之后的判定纪律"。
-- **本机 rlog 解析受阻**：`pycapnp` 在这台机器的 Python 上载入任何 schema 都会让进程硬崩（退出码 0xC0000409），换版本一样。已实测通过的是取址与完整性：LFS 指针换真地址、下载 1,208,791 B、**sha256 与指针逐字节一致**、zstd 解出 5,841,024 B。报文读取按官方 `opendbc/car/logreader.py` 的写法交给 `Event.read_multiple_bytes`（我一开始自己加了“4 字节长度前缀”的分帧假设，实测走不通，已删除）；解析本身在 Linux runner 上由 CI 的 `real-data` job 真跑。
+- **本机读不了 capnp，Linux 能读——两个不同原因**，别混着说：
+  - 本机：`pycapnp` 连**不含任何外部导入**的极简 schema 都会让进程 abort（0xC0000409），换 2.3.0/2.2.1 一样 → 属 wheel 与这台 Python 的兼容问题，与数据、与 schema 内容都无关。
+  - CI（Linux）：真实失败原因是 `car.capnp` 里 `import "/include/c++.capnp"` 需要 `-I` 搜索根，而我第一版探测没传 `imports`（报 `Import failed: /include/c++.capnp`）。opendbc 自带 `opendbc/car/include/c++.capnp`，`import_roots()` 把它和 pycapnp 目录一起给出即可。已实测通过的是取址与完整性：LFS 指针换真地址、下载 1,208,791 B、**sha256 与指针逐字节一致**、zstd 解出 5,841,024 B。报文读取按官方 `opendbc/car/logreader.py` 的写法交给 `Event.read_multiple_bytes`（我一开始自己加了“4 字节长度前缀”的分帧假设，实测走不通，已删除）；解析本身在 Linux runner 上由 CI 的 `real-data` job 真跑。
 - **法规下界只覆盖美国轻型车**：欧洲市场等价条款（ECE R13-H）我还没核对原文，所以没写进档案。
 - **前车间距不在 CAN 上**：需要视觉或雷达提供；没有这个量就按"无目标"处理，不编一个距离出来。
 - **不做的声称**：不说"已认证"、不说"符合 ISO 26262"、不给"安全提升 X%"。这里只有可复算的判定、可追溯的出处，和会拦人的门。
