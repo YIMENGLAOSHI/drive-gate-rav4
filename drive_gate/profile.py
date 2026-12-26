@@ -10,7 +10,9 @@ import json
 import os
 from typing import Any
 
-ACCEPTED_KINDS = {"measured_vehicle_spec", "derived_from_measured", "measured_on_bench"}
+ACCEPTED_KINDS = {"measured_vehicle_spec", "derived_from_measured", "measured_on_bench",
+                  # 自动生成档案用：一手数据库（opendbc/vPIC）与法规强制下界（49 CFR 571.135）
+                  "measured_vehicle_database", "derived_from_regulation"}
 # 看起来像占位符的数字：整数关口值，最常被拿来冒充实测。
 _SUSPECT = {0.30, 0.50, 0.80, 1.00, 8.00, 10.00, 5.00, 3.50, 0.0}
 
@@ -41,17 +43,24 @@ def validate(prof: dict, source: str = "<dict>") -> list[str]:
         has_trace = bool(entry.get("source")) or bool(entry.get("derivation"))
         if not has_trace:
             raise ProfileError(f"{source}: measured.{key} 既无 source 也无 derivation，属未经核实数字")
-        if entry.get("kind") == "derived_from_measured" and not entry.get("derivation"):
+        if entry.get("kind") in ("derived_from_measured", "derived_from_regulation") and not entry.get("derivation"):
             raise ProfileError(f"{source}: measured.{key} 声称派生但未给公式")
+
+        if entry.get("kind") == "measured_vehicle_database" and entry.get("value") is None:
+            raise ProfileError(f"{source}: measured.{key} 来自数据库但值为 None——缺字段应进 unknowns，不留空条目")
         v = entry["value"]
         if isinstance(v, (int, float)) and float(v) in _SUSPECT and not entry.get("source"):
             raise ProfileError(f"{source}: measured.{key}={v} 像占位整数且无出处")
         checked.append(key)
 
     kern = prof.get("profile_for_kernel") or {}
-    for req in ("mass_kg", "max_decel_mps2"):
-        if kern.get(req) is None:
-            raise ProfileError(f"{source}: profile_for_kernel.{req} 缺失——内核会静默退化，禁止")
+    if kern.get("max_decel_mps2") is None:
+        raise ProfileError(f"{source}: profile_for_kernel.max_decel_mps2 缺失——内核会静默退化，禁止")
+    if kern.get("mass_kg") is None and prof.get("unknowns", {}).get("curb_mass_kg", "missing") is not None:
+        raise ProfileError(f"{source}: 质量为 None 必须在 unknowns 里显式声明 curb_mass_kg: null")
+    dec = prof.get("measured", {}).get("max_decel_mps2", {})
+    if dec.get("kind") == "derived_from_regulation" and not prof.get("sim_only"):
+        raise ProfileError(f"{source}: 制动能力只取自法规下界，不得自称已上真车（sim_only 必须为 true）")
 
     # 上真车资格不由调用侧声称：vehicleir.decide 对 profile_override 会强制 sim_only=True
     # （"不许用覆盖来假装上过真车"）。本仓只在有在环记录链时才允许 false，否则必须为 true。
