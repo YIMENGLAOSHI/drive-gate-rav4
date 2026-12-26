@@ -13,7 +13,21 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[dev,data]"
       # 三道门都必须活着：来路门、来源头门、非执行门
-      - run: python -m pytest tests -q
+      # 失败时把测试名与错误行写进 annotation —— 之前 CI 只给 "exit code 1"，
+      # 偶发失败连是哪个用例都不知道（本地偶发一次、CI 复现一次，必须能定位）
+      - name: 测试（失败则报出用例名）
+        run: |
+          set +e
+          python -m pytest tests -q --tb=short -rf > /tmp/pytest.log 2>&1
+          rc=$?
+          tail -40 /tmp/pytest.log
+          if [ $rc -ne 0 ]; then
+            grep -E "^(FAILED|ERROR)" /tmp/pytest.log | head -8 | sed 's/^/::error::/'
+            grep -E "^E " /tmp/pytest.log | head -12 | sed 's/^/::error::/'
+            echo "—— 重跑一次以判定是否偶发 ——"
+            python -m pytest tests -q -rf 2>&1 | tail -12
+            exit $rc
+          fi
       - name: 三道门自检（每道都要证明它会拦东西）
         run: drive-gate check
       - name: 档案来路自检（无出处数字即失败）
