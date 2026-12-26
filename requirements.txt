@@ -1,0 +1,5 @@
+vehicle-ir>=0.3.0
+pytest>=8
+# 上车采集时才需要：
+# python-can>=4.3
+# cantools>=39

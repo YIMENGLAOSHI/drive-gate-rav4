@@ -1,0 +1,7 @@
+{
+  "_how_to_use": "把 opendbc 里该车型 DBC 的实际信号名填进来。用 cantools 打开 .dbc 后搜速度/巡航相关信号名，本仓不代填，避免凭记忆写错报文。",
+  "_how_to_check": "python -c \"import cantools; db=cantools.database.load_file('你的.dbc'); print([m.name for m in db.messages]); print([s.name for m in db.messages for s in m.signals])\"",
+  "speed_kmh": null,
+  "distance_m": null,
+  "note": "distance_m（前车间距）来自视觉/雷达，不在 CAN 上；没有该量时内核会按 obstacle.present=false 处理，而不是编一个距离。"
+}

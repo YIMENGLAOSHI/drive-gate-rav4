@@ -1,0 +1,38 @@
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      # 三道门都必须活着：来路门、来源头门、非执行门
+      - run: python -m pytest tests -q
+      - name: 档案来路自检（无出处数字即失败）
+        run: |
+          python - <<'PY'
+          import sys
+          sys.path.insert(0, ".")
+          from drive_gate import profile
+          print("已核实条目：", profile.validate(profile.load("vehicles/rav4_2026.json"), "rav4_2026.json"))
+          print("模型未知项：", profile.unknown_fields(profile.load("vehicles/rav4_2026.json")))
+          PY
+      - name: 无来源头的记录必须被拒（不留实验通道）
+        run: |
+          python - <<'PY'
+          import sys
+          sys.path.insert(0, ".")
+          from drive_gate import shadow
+          open("/tmp/bad.jsonl", "w").write('{"speed_kmh": 100, "distance_m": 30}\n')
+          try:
+              shadow.run("vehicles/rav4_2026.json", "/tmp/bad.jsonl")
+          except shadow.InputError as e:
+              print("拒收 OK：", e)
+          else:
+              raise SystemExit("假门：无来源头的记录居然跑通了")
+          PY
