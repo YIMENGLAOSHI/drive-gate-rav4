@@ -209,11 +209,13 @@ def load_schema(opendbc: str):
 
 
 def dbc_files(opendbc: str, names) -> list:
-    base = os.path.join(opendbc, "opendbc", "car")
+    """在 opendbc 里按名字找 .dbc。实查：生成态的 .dbc 放在 `opendbc/dbc/`（含 generator 子目录），
+    只搜 `opendbc/car/` 会一个都找不到（CI 里就是命中 []）。"""
+    base = os.path.join(opendbc, "opendbc")
     hits = []
     for root, _, files in os.walk(base):
         for f in files:
-            if f.endswith(".dbc") and any(n in f for n in names):
+            if f.endswith(".dbc") and any(n and (n in f) for n in names):
                 hits.append(os.path.join(root, f))
     return sorted(hits)
 

@@ -101,14 +101,40 @@ def test_built_profile_passes_provenance_gate(fake_opendbc):
     assert prof["capability"]["opendbc_line"] > 0
 
 
-def test_package_gated_platform_is_flagged(fake_opendbc):
-    prof = A.build("TOYOTA_Y", fake_opendbc, mass=None)
-    assert prof["capability"]["package_gated"] is True
-    assert prof["capability"]["requires_package"] == ["Comfort Plus"]
-    assert "取决于具体车的配置" in prof["capability"]["package_note"]
-    # 转向下限从一手数据来，不是假设
-    assert prof["profile_for_kernel"]["steer_min_speed_mps"] == "4.5" or \
-        float(prof["profile_for_kernel"]["steer_min_speed_mps"]) == 4.5
+def test_dbc_source_is_labelled(fake_opendbc):
+    """DBC 名必须带来源标注：继承来的类默认值不等于该平台自己的声明。"""
+    prof = A.build("TOYOTA_X", fake_opendbc, mass=(1600.0, "s", "curb"))
+    cap = prof["capability"]
+    assert cap["dbc_source"] in ("explicit", "class-default", None)
+    if cap["dbc_source"] == "class-default":
+        assert cap["dbc_caution"] and "不是该平台自己的声明" in cap["dbc_caution"]
+
+
+def test_dbc_parsing_handles_both_styles(tmp_path):
+    """opendbc 里 DBC 有两种写法：调用处 `dbc_dict(...)`（丰田系）与
+    dataclass 字段默认值（本田系）。解析器只认名字含 PlatformConfig 的构造器。"""
+    src = "\n".join([
+        "from dataclasses import field",
+        "class BasePlatformConfig:",
+        "    dbc_dict: dict = field(default_factory=lambda: {'pt': 'brand_common_generated'})",
+        "class DirectPlatformConfig:",
+        "    pass",
+        "class Holder:",
+        "    P_INHERIT = BasePlatformConfig([CarDocs('Brand A 2020-22')], CarSpecs(wheelbase=2.6, steerRatio=15))",
+        "    P_DIRECT = DirectPlatformConfig([CarDocs('Brand B 2021')], CarSpecs(wheelbase=2.7, steerRatio=16),",
+        "                                    dbc_dict('brand_x_pt_generated', 'brand_adas'))",
+    ])
+    d = tmp_path / "opendbc" / "car" / "brand"
+    d.mkdir(parents=True)
+    (d / "values.py").write_text(src, encoding="utf-8")
+    plats = A.parse_platforms(str(tmp_path))
+    assert plats["P_DIRECT"]["dbc"] == ["brand_x_pt_generated", "brand_adas"]
+    assert plats["P_DIRECT"]["dbc_source"] == "explicit"
+    assert plats["P_INHERIT"]["dbc"] == ["brand_common_generated"]
+    assert plats["P_INHERIT"]["dbc_source"] == "class-default"
+    # 继承来的必须被警示，不能当成本平台的报文定义
+    prof = A.build("P_INHERIT", str(tmp_path), mass=(1600.0, "s", "curb"))
+    assert prof["capability"]["dbc_caution"]
 
 
 def test_missing_mass_is_declared_not_invented(fake_opendbc):

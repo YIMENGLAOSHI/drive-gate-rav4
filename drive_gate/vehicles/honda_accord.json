@@ -16,7 +16,10 @@
   ],
   "package_gated": false,
   "package_note": "opendbc 未标注额外包要求",
-  "dbc": null,
+  "dbc": [],
+  "dbc_source": null,
+  "dbc_caution": null,
+  "dbc_note": null,
   "raw_specs": {
    "wheelbase": 2.83,
    "steerRatio": 16.33,

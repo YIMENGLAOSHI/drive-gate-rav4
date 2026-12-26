@@ -17,7 +17,12 @@
   ],
   "package_gated": true,
   "package_note": "该平台在 opendbc 文档中标明需要选装包 Highway Driving Assist、Highway Driving Assist II —— 装不装得起来取决于具体车的配置，不能假设存在",
-  "dbc": null,
+  "dbc": [
+   "hyundai_canfd_generated"
+  ],
+  "dbc_source": "class-default",
+  "dbc_caution": "这些 dbc 名来自 PlatformConfig **基类的默认值**，不是该平台自己的声明，可能指向同品牌其它车型的报文；上车前须用 opendbc 对应模块逐个确认",
+  "dbc_note": "opendbc 的 dbc_dict 位置参数，指向 opendbc/car/hyundai/ 下的 .dbc（MIT）；上车解码 CAN 用这些文件，本仓不凭记忆写报文 ID",
   "raw_specs": {
    "wheelbase": 2.97,
    "steerRatio": 14.26,

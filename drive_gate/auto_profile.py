@@ -78,6 +78,55 @@ def is_gated(pkg) -> bool:
     return bool(pkg) and str(pkg).strip().lower() not in ("all", "none", "-")
 
 
+def _dbc_names(call) -> list:
+    """从 dbc_dict('a','b') 调用里取名字。"""
+    return [a.value for a in call.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+
+
+def _class_dbc(tree) -> dict:
+    """很多平台写成 ToyotaTSS2PlatformConfig(...) 这类子类构造，dbc_dict 藏在子类的
+    __init__ 里（实查：206 个平台中只有 14 个在调用处直接写 dbc_dict）。
+    先把每个 *PlatformConfig 子类自带的 dbc 名收下来，调用处没写就继承它。
+    """
+    out = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ClassDef):
+            continue
+        names = set()
+        for sub in ast.walk(node):
+            # 写法一：调用处 dbc_dict("a", "b")（丰田系）
+            if isinstance(sub, ast.Call) and getattr(sub.func, "id", "") == "dbc_dict":
+                names.update(_dbc_names(sub))
+            # 写法二：dataclass 字段默认值 dbc_dict = field(default_factory=lambda: {Bus.pt: "a"})（本田系）
+            if isinstance(sub, (ast.Assign, ast.AnnAssign)):
+                # ast.Assign 是 targets（列表），AnnAssign 才是 target
+                tgs = sub.targets if isinstance(sub, ast.Assign) else [sub.target]
+                nm = None
+                for t in tgs:
+                    nm = getattr(t, "id", None) or getattr(t, "attr", None)
+                    if nm:
+                        break
+                if nm == "dbc_dict" and sub.value is not None:
+                    # 只取"值"：{Bus.pt: 'brand_common_generated'} 里的 pt 是总线名，
+                    # 当成 DBC 名收进来就会造出 brand_x_generated,pt 这种脏数据（测试抓到过）
+                    for node2 in ast.walk(sub.value):
+                        if isinstance(node2, ast.Dict):
+                            for v in node2.values:
+                                if isinstance(v, ast.Constant) and isinstance(v.value, str) and v.value:
+                                    names.add(v.value)
+                        elif isinstance(node2, ast.Call):
+                            for kw in node2.keywords:
+                                v = kw.value
+                                if isinstance(v, ast.Constant) and isinstance(v.value, str) and v.value:
+                                    names.add(v.value)
+                            for a2 in node2.args:
+                                if isinstance(a2, ast.Constant) and isinstance(a2.value, str) and a2.value:
+                                    names.add(a2.value)
+        if names:
+            out[node.name] = sorted(names)
+    return out
+
+
 def parse_platforms(root: str) -> dict:
     base = os.path.join(root, "opendbc", "car")
     plats = {}
@@ -86,12 +135,14 @@ def parse_platforms(root: str) -> dict:
         if not os.path.isfile(vf):
             continue
         tree = ast.parse(open(vf, encoding="utf-8").read(), filename=vf)
+        cdb = _class_dbc(tree)
         for node in ast.walk(tree):
             if not isinstance(node, ast.Assign) or not isinstance(node.value, ast.Call):
                 continue
             fname = getattr(node.value.func, "id", None) or getattr(node.value.func, "attr", None) or ""
             if "PlatformConfig" not in fname:
                 continue
+            inherited = cdb.get(fname, [])
             names = [t.id for t in node.targets if isinstance(t, ast.Name)]
             if not names:
                 continue
@@ -102,14 +153,20 @@ def parse_platforms(root: str) -> dict:
                     specs = _call_kw(a)
                 elif isinstance(a, ast.Call) and getattr(a.func, "id", "") == "dbc_dict":
                     # dbc_dict 是位置参数，不在 CarSpecs 关键字里；漏了就会丢掉 DBC 文件名
-                    dbc = [x.value for x in a.args if isinstance(x, ast.Constant) and isinstance(x.value, str)]
+                    dbc = _dbc_names(a)
                 elif isinstance(a, ast.List) and docs is None:
                     docs = _docs_of(a)
             if specs is None:
                 continue
             rel = os.path.relpath(vf, root).replace("\\", "/")
+            own = bool(dbc)
             plats[names[0]] = {"brand": brand, "file": rel, "line": node.lineno,
-                               "specs": specs, "docs": docs or [], "dbc": dbc or []}
+                               "specs": specs, "docs": docs or [],
+                               "dbc": list(dbc or inherited),
+                               # 继承来的类默认值不等于该平台自己的声明：
+                               # 例如 Ram 会继承 Chrysler 基类里 Pacifica 的 dbc 名，
+                               # 不标出来就会被当成"该平台的报文定义"用错。
+                               "dbc_source": "explicit" if own else ("class-default" if inherited else None)}
     return plats
 
 
@@ -246,6 +303,10 @@ def build(platform: str, opendbc: str, mass=None) -> dict:
             "package_note": ("该平台在 opendbc 文档中标明需要选装包 %s —— 装不装得起来取决于具体车的配置，不能假设存在"
                              % "、".join(pkgs)) if pkgs else "opendbc 未标注额外包要求",
             "dbc": p.get("dbc") or [],
+            "dbc_source": p.get("dbc_source"),
+            "dbc_caution": ("这些 dbc 名来自 PlatformConfig **基类的默认值**，不是该平台自己的声明，"
+                            "可能指向同品牌其它车型的报文；上车前须用 opendbc 对应模块逐个确认"
+                            if p.get("dbc_source") == "class-default" else None),
             "dbc_note": ("opendbc 的 dbc_dict 位置参数，指向 opendbc/car/%s/ 下的 .dbc（MIT）；"
                          "上车解码 CAN 用这些文件，本仓不凭记忆写报文 ID" % p["brand"]) if p.get("dbc") else None,
             "raw_specs": sp,

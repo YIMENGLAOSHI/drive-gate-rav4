@@ -16,7 +16,12 @@
   ],
   "package_gated": false,
   "package_note": "opendbc 未标注额外包要求",
-  "dbc": null,
+  "dbc": [
+   "tesla_model3_party"
+  ],
+  "dbc_source": "class-default",
+  "dbc_caution": "这些 dbc 名来自 PlatformConfig **基类的默认值**，不是该平台自己的声明，可能指向同品牌其它车型的报文；上车前须用 opendbc 对应模块逐个确认",
+  "dbc_note": "opendbc 的 dbc_dict 位置参数，指向 opendbc/car/tesla/ 下的 .dbc（MIT）；上车解码 CAN 用这些文件，本仓不凭记忆写报文 ID",
   "raw_specs": {
    "wheelbase": 2.875,
    "steerRatio": 12.0

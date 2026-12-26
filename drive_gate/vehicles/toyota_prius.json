@@ -16,7 +16,13 @@
   ],
   "package_gated": true,
   "package_note": "该平台在 opendbc 文档中标明需要选装包 Toyota Safety Sense P —— 装不装得起来取决于具体车的配置，不能假设存在",
-  "dbc": null,
+  "dbc": [
+   "toyota_nodsu_pt_generated",
+   "toyota_adas"
+  ],
+  "dbc_source": "explicit",
+  "dbc_caution": null,
+  "dbc_note": "opendbc 的 dbc_dict 位置参数，指向 opendbc/car/toyota/ 下的 .dbc（MIT）；上车解码 CAN 用这些文件，本仓不凭记忆写报文 ID",
   "raw_specs": {
    "wheelbase": 2.7,
    "steerRatio": 15.74,
