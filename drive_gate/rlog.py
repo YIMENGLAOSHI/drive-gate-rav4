@@ -148,6 +148,87 @@ def read_events(mod, dat: bytes, limit: int = 10 ** 7) -> dict:
         v for k, v in kinds.items() if not k.startswith("_")), "corrupted": corrupted}
 
 
+def car_dir(opendbc: str) -> str:
+    """允许传 opendbc 仓库根，也允许直接传 opendbc/car 目录（历史上两种调用都出现过）。"""
+    for cand in (os.path.join(opendbc, "opendbc", "car"), opendbc):
+        if os.path.isfile(os.path.join(cand, "rlog.capnp")):
+            return cand
+    raise RlogError("在 %s 下找不到 rlog.capnp：请给出 opendbc 仓库根（git clone --depth 1 "
+                    "https://github.com/commaai/opendbc.git）" % opendbc)
+
+
+def import_roots(opendbc: str) -> list:
+    """capnp 的 -I 搜索根。`car.capnp` 写的是 `import "/include/c++.capnp"`（绝对导入），
+    所以要给出含 `include/c++.capnp` 的目录：opendbc 自己就带（opendbc/car/include/）。
+    pycapnp 的 wheel 里也有一份（site-packages/capnp/c++.capnp，层级不同），一并兜底。
+    """
+    roots = [car_dir(opendbc)]
+    try:
+        import capnp
+        d = os.path.dirname(os.path.abspath(capnp.__file__))
+        roots += [d, os.path.join(d, "include")]
+    except Exception:
+        pass
+    return [r for r in roots if os.path.isdir(r)]
+
+
+def probe_capnp(opendbc: str, timeout: int = 90) -> dict:
+    """子进程里试载入 schema：pycapnp 载入失败会抛 C++ 异常让进程 abort，
+    同进程 try/except 抓不住，只能靠退出码判定。崩了就如实报 unusable。
+
+    必须与 load_schema 用同一套 imports——此前探测没传 imports，
+    导致把"缺 -I 路径"误判成"pycapnp 这台机器上坏了"。
+    """
+    roots = import_roots(opendbc)
+    code = ("import os,sys,capnp;capnp.remove_import_hook();"
+            "R=sys.argv[2:];"
+            "capnp.load(os.path.join(sys.argv[1],'car.capnp'),imports=R);"
+            "capnp.load(os.path.join(sys.argv[1],'rlog.capnp'),imports=R);"
+            "print('CAPNP_OK')")
+    try:
+        r = subprocess.run([sys.executable, "-u", "-c", code, roots[0]] + roots,
+                           capture_output=True, text=True, timeout=timeout)
+    except Exception as e:
+        return {"usable": False, "why": type(e).__name__, "stderr": str(e)[:200], "roots": roots}
+    return {"usable": "CAPNP_OK" in (r.stdout or ""), "exit": r.returncode,
+            "roots": roots, "stderr": (r.stderr or "").strip()[-300:]}
+
+
+def load_schema(opendbc: str):
+    cap = car_dir(opendbc)
+    p = probe_capnp(opendbc)
+    if not p["usable"]:
+        raise RlogError("pycapnp 载入 schema 失败（子进程退出码 %s）：%s\n搜索根 = %s"
+                        % (p.get("exit"), p.get("stderr") or p.get("why"), p.get("roots")))
+    import capnp
+    capnp.remove_import_hook()
+    return capnp.load(os.path.join(cap, "rlog.capnp"), imports=import_roots(opendbc))
+
+
+def read_events(mod, dat: bytes, limit: int = 10 ** 7) -> dict:
+    """读 rlog。做法与 opendbc/car/logreader.py 一致：`Event.read_multiple_bytes(dat)`。
+
+    这里刻意**不自己按长度分帧**：rlog 是 capnp 报文的串联，长度前缀是我一开始凭空加的假设，
+    实测对不上（第一条 71B、第二条 740B 之后就走飞了）。官方读法直接交给 capnp 自己走边界。
+    `mod` 由调用方传入（便于离线注入假 schema 做单元验证）。
+    """
+    kinds, can_rows, corrupted = {}, [], 0
+    try:
+        for i, ev in enumerate(mod.Event.read_multiple_bytes(dat)):
+            if i >= limit:
+                break
+            w = ev.which()
+            kinds[w] = kinds.get(w, 0) + 1
+            if w == "can":
+                for j, c in enumerate(ev.can):
+                    can_rows.append((i, j, c.address, bytes(c.dat), c.src, c.busTimeDEPRECATED))
+    except Exception as exc:                       # 尾部损坏报文：官方也只是告警后停止
+        corrupted += 1
+        kinds["_corrupted_" + type(exc).__name__] = kinds.get("_corrupted_" + type(exc).__name__, 0) + 1
+    return {"event_kinds": kinds, "can": can_rows, "n_events": sum(
+        v for k, v in kinds.items() if not k.startswith("_")), "corrupted": corrupted}
+
+
 def probe_capnp(opendbc: str, timeout: int = 90) -> dict:
     """子进程里试载入 schema：pycapnp 某些 wheel 会**硬崩**（进程直接 0xC0000409），
     同进程内 try/except 抓不住，只能靠退出码判定。崩了就如实报 unusable。"""
@@ -156,7 +237,7 @@ def probe_capnp(opendbc: str, timeout: int = 90) -> dict:
             "capnp.load(os.path.join(sys.argv[1],'rlog.capnp'),imports=[sys.argv[1]]);"
             "print('CAPNP_OK')")
     try:
-        r = subprocess.run([sys.executable, "-c", code, opendbc],
+        r = subprocess.run([sys.executable, "-u", "-c", code, opendbc],
                            capture_output=True, text=True, timeout=timeout)
     except Exception as e:
         return {"usable": False, "why": type(e).__name__, "stderr": str(e)[:200]}

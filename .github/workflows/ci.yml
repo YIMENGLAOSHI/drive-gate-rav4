@@ -104,8 +104,7 @@ jobs:
               note("解压 %d → %d B（zstd 魔数 %s）" % (got["bytes"], len(raw), raw[:2].hex()))
               assert len(raw) > 10 ** 6, "解压尺寸异常"
 
-              cap = "/tmp/opendbc/opendbc/car"
-              note("capnp 探测 = %s" % rlog.probe_capnp(cap))
+              note("capnp 探测 = %s" % rlog.probe_capnp("/tmp/opendbc"))
               sch = rlog.load_schema("/tmp/opendbc")
               can = rlog.read_events(sch, raw)
               note("事件种类=%s ｜ CAN 行=%d ｜ 损坏批次=%d"

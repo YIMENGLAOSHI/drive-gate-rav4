@@ -79,7 +79,7 @@ def cmd_check(argv) -> int:
         _c(False, "未装 vehicle-ir，跳过证明", "pip install vehicle-ir>=0.3.0")
 
     print("\n4) 数据通路能力探测（不静默降级）")
-    cap = rlog.probe_capnp(os.path.join(os.environ.get("OPENDBC", ""), "opendbc", "car")) \
+    cap = rlog.probe_capnp(os.environ.get("OPENDBC", "")) \
         if os.environ.get("OPENDBC") else {"usable": False, "why": "OPENDBC 未设置"}
     _c(cap["usable"], "pycapnp 可载入 rlog schema", "" if cap["usable"] else
        "本机不可用：%s（分帧/校验通路已验证，可用 Linux runner 或换 wheel）" % (cap.get("why") or "退出码 %s" % cap.get("exit")),
