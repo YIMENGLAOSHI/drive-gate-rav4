@@ -73,16 +73,46 @@ jobs:
           OPENDBC: /tmp/opendbc
         run: |
           python - <<'PY'
-          import json
-          from drive_gate import segments, rlog
-          db = segments.load()                      # 有缓存读缓存，否则从 HF 取（MIT）
+          import json, os, traceback
+          from drive_gate import segments, rlog, profile
+
+          db = segments.load()
           entry = db["TOYOTA_RAV4_TSS2"][0]
-          rep = rlog.analyze("/tmp/opendbc", entry, "/tmp/segcache")
-          print(json.dumps({k: v for k, v in rep.items() if k != "event_kinds"}, ensure_ascii=False, indent=1))
-          print("事件类型 =", rep["event_kinds"])
-          assert rep["sha256_ok"] is True, "sha256 校验没过"
-          assert rep["messages"] > 1000, "分帧数异常：%s" % rep["messages"]
-          assert rep["n_can_rows"] > 1000, "没解出 CAN 报文：%s" % rep["n_can_rows"]
-          assert rep["unique_can_ids"] > 5, "CAN ID 种类过少，可能解析错位：%s" % rep["unique_can_ids"]
-          assert "can" in rep["event_kinds"]
+          print("选中段 =", entry, "→", rlog.segment_path(entry))
+
+          # 第一段：下载 + 逐字节校验 + 解压 + 分帧（与 pycapnp 无关，必须过）
+          got = rlog.fetch_segment(entry, "/tmp/segcache")
+          raw = rlog.zstd_decompress(got["blob"])
+          fr = rlog.frame_messages(raw)
+          print("校验 sha256_ok =", got["sha256_ok"], "| 压缩", got["bytes"], "B → 解压", len(raw), "B")
+          print("分帧 =", fr["n"], "| 填充 =", fr["filler"], "| 残字节 =", fr["bytes_left"])
+          assert got["sha256_ok"] is True, "sha256 与 LFS 指针不符"
+          assert fr["n"] > 1000, "分帧数异常：%s" % fr["n"]
+
+          # 第二段：capnp 解析。崩/不可用时打印原因再退出，别只留一个 exit 1
+          cap = os.path.join("/tmp/opendbc", "opendbc", "car")
+          print("capnp 探测 =", rlog.probe_capnp(cap))
+          try:
+              sch = rlog.load_schema("/tmp/opendbc")
+              can = rlog.read_can(sch, fr["messages"])
+          except Exception as e:
+              print("schema 解析失败：", type(e).__name__, e)
+              traceback.print_exc()
+              raise SystemExit(2)
+          ids = sorted({r[2] for r in can["can"]})[:12]
+          print("事件类型 =", can["event_kinds"])
+          print("CAN 行数 =", can["n_can_rows"], "| 解析失败条数 =", can["parse_errors"])
+          print("CAN ID 样本 =", [hex(i) for i in ids])
+          assert "can" in can["event_kinds"], "没有 can 事件"
+          assert can["n_can_rows"] > 1000, "没解出 CAN 报文：%s" % can["n_can_rows"]
+          assert len({r[2] for r in can["can"]}) > 5, "CAN ID 过少，可能解析错位"
+
+          # 第三段：用该平台自己的 DBC 试着解速度；解不出就打印真实信号名（不猜）
+          prof = json.load(open(os.path.join(profile.VEHICLES_DIR, "toyota_rav4_tss2.json"), encoding="utf-8"))
+          names = prof.get("capability", {}).get("dbc") or []
+          files = rlog.dbc_files("/tmp/opendbc", names)
+          print("平台 DBC =", names, "→ 命中文件", [os.path.basename(f) for f in files])
+          if files:
+              dec = rlog.decode_speed(files[0], can["can"])
+              print("速度候选信号 =", dec["candidates"], "| 解出行数 =", dec.get("n_rows"))
           PY
