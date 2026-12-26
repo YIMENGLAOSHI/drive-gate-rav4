@@ -62,14 +62,38 @@ jobs:
           python -m build
           twine check dist/*
 
+      # 同一版本 PyPI 只收一次；重传必然 400，那是条没有信息量的红。
+      # 先查一次：已存在就跳过上传并说明，不让发布链路看起来"失败"。
+      - name: 检查该版本是否已在 PyPI
+        id: check
+        run: |
+          python - <<'PY'
+          import os, re, urllib.error, urllib.request
+          code = re.search(r'__version__ = "([^"]+)"', open("drive_gate/__init__.py").read()).group(1)
+          try:
+              urllib.request.urlopen("https://pypi.org/pypi/drive-gate/%s/json" % code, timeout=60)
+              exists, why = True, "已存在"
+          except urllib.error.HTTPError as e:
+              exists, why = e.code != 404, "HTTP %s" % e.code
+          except Exception as e:
+              exists, why = False, "查询失败 %s（按未发布处理）" % type(e).__name__
+          print("drive-gate %s：%s" % (code, why))
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write("exists=%s\n" % ("true" if exists else "false"))
+          PY
+
+      - name: 已在 PyPI 时说明跳过
+        if: steps.check.outputs.exists == 'true'
+        run: echo "该版本已发布，跳过上传（产物已通过 twine check，可在本次运行里下载核对）"
+
       - name: 发布（OIDC 可信发布）
-        if: env.PYPI_TOKEN == '' && github.event_name == 'push'
+        if: env.PYPI_TOKEN == '' && github.event_name == 'push' && steps.check.outputs.exists == 'false'
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: dist/
 
       - name: 发布（API token）
-        if: env.PYPI_TOKEN != ''
+        if: env.PYPI_TOKEN != '' && steps.check.outputs.exists == 'false'
         run: twine upload --username __token__ --password "$PYPI_TOKEN" dist/*
 
       - name: 未配置发布方时如实说明

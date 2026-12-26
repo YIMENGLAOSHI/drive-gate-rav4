@@ -7,7 +7,9 @@
 ## 30 秒跑起来
 
 ```bash
-pip install drive-gate          # 或：pip install git+https://github.com/YIMENGLAOSHI/drive-gate-rav4.git
+pip install drive-gate          # PyPI 已发布：https://pypi.org/project/drive-gate/
+# 内网/断网：取 GitHub Release 里的 drive-gate-0.1.0-offline-bundle.zip（含全部依赖 wheel），解压后
+#   pip install --no-index --find-links . drive-gate
 
 drive-gate check                # 三道门是不是真的在拦东西（含反向对照）
 drive-gate profiles             # 已带档案的车：参数从哪来、可信到什么程度
