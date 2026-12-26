@@ -8,7 +8,7 @@ import vehicleir  # noqa: E402
 from drive_gate import advisor, profile, shadow  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROF = profile.load(os.path.join(ROOT, "vehicles", "rav4_2026.json"))
+PROF = profile.load(os.path.join(profile.VEHICLES_DIR, "rav4_2026.json"))
 KERN = profile.kernel_profile(PROF)
 RAW = {"speed_kmh": 100, "distance_m": 40, "friction_mu": 0.9146, "mass_kg": 1757.7}
 
@@ -97,7 +97,7 @@ def test_negative_control_proof_actually_bites():
 
 
 def test_shadow_advisory_field_tracks_kernel(tmp_path):
-    out = shadow.run(os.path.join(ROOT, "vehicles", "rav4_2026.json"),
+    out = shadow.run(os.path.join(profile.VEHICLES_DIR, "rav4_2026.json"),
                      _feed(tmp_path))
     for fr in out["frames"]:
         assert fr["action_advisory"] == fr["action_kernel"]

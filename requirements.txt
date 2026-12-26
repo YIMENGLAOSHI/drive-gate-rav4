@@ -1,5 +1,9 @@
-vehicle-ir>=0.3.0
-pytest>=8
-# 上车采集时才需要：
-# python-can>=4.3
-# cantools>=39
+# 常规使用（档案、影子回执、建议通道）
+-e .
+
+# 开发/CI：
+#   pip install -e ".[dev]"
+# 解公开行驶记录（rlog）：
+#   pip install -e ".[data]"
+# 上车只读采集 CAN：
+#   pip install -e ".[can]"

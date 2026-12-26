@@ -1,0 +1,2 @@
+[console_scripts]
+drive-gate = drive_gate.cli:main

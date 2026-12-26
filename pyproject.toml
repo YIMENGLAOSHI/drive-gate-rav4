@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "drive-gate"
+description = "有出处的物理量 + 只能说话的 LLM：任意车档案自动生成、影子模式可复算回执、非执行建议通道"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "YIMENGLAOSHI" }]
+keywords = ["vehicle-safety", "adas", "shadow-mode", "fmvss-135", "opendbc", "llm-safety"]
+dynamic = ["version"]
+dependencies = [
+  "vehicle-ir>=0.3.0",
+  "zstandard>=0.21",
+]
+
+[project.optional-dependencies]
+data = ["pycapnp>=2.1"]
+can = ["python-can>=4.3", "cantools>=38"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+drive-gate = "drive_gate.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/YIMENGLAOSHI/drive-gate-rav4"
+
+[tool.setuptools]
+packages = ["drive_gate"]
+
+[tool.setuptools.package-data]
+drive_gate = ["vehicles/*.json"]
+
+[tool.setuptools.dynamic]
+# 版本号单源：只写在 drive_gate/__init__.py，构建时读取，避免多处各写一份必漏
+version = { attr = "drive_gate.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

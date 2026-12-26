@@ -6,10 +6,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest  # noqa: E402
+from drive_gate import profile as _pf  # noqa: E402
 from drive_gate import shadow  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROF = os.path.join(ROOT, "vehicles", "rav4_2026.json")
+PROF = os.path.join(_pf.VEHICLES_DIR, "rav4_2026.json")
 
 FRAMES = [
     {"speed_kmh": 100, "distance_m": 90},

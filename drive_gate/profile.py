@@ -89,5 +89,10 @@ def unknown_fields(prof: dict) -> list[str]:
     return sorted(k for k, v in (prof.get("unknowns") or {}).items() if v is None)
 
 
+# 档案目录随包安装：pip install 之后 drive-gate profiles 仍能找到车辆档案
+VEHICLES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vehicles")
+MEASURED_OVERRIDES = os.path.join(VEHICLES_DIR, "measured_overrides.json")
+
+
 def default_dir() -> str:
-    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vehicles")
+    return VEHICLES_DIR

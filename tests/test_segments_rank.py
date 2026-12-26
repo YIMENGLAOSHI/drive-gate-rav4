@@ -5,8 +5,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
-import segments  # noqa: E402
+from drive_gate import segments  # noqa: E402
 
 DB = {"TOYOTA_RAV4_TSS2": ["a/0/s", "a/1/s", "a/2/s"],
       "RAM_1500_5TH_GEN": ["b/0/s", "b/1/s"],

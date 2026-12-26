@@ -1,0 +1,108 @@
+{
+  "profile_id": "urn:drive-gate:profile:rav4-2026-limited-awd",
+  "vehicle": "Toyota RAV4 Limited AWD (2026, TSS2/TSS3 代际)",
+  "chassis_type": "ground_wheel",
+  "why_this_vehicle": "同时满足三件事：ACC+车道居中为标配（无需查配置包）、公开仪器实测数据可查、开源真实行驶数据量最大（commaCarSegments MIT：11,387 段，全场第一，是 Ram 1500 的 2.8 倍）",
+  "sim_only": true,
+  "sim_only_why": "参数虽为公开仪器实测，但本层没有在环闭环记录；vehicleir 对 profile_override 一律强制 sim_only=true（不许用覆盖假装上过真车）。要摘此标记须在 on_vehicle_record 里给出记录链与帧数。",
+  "on_vehicle_record": null,
+  "measured": {
+    "curb_mass_kg": {
+      "value": 1757.7,
+      "raw": "3875 lb",
+      "source": "Car and Driver instrumented test sheet, 2026 RAV4 Limited AWD",
+      "kind": "measured_vehicle_spec"
+    },
+    "a_max_dry_mps2": {
+      "value": 8.973,
+      "raw": "Braking, 70-0 mph: 179 ft",
+      "derivation": "a = v^2 / (2d)，v=31.292 m/s，d=54.559 m",
+      "source": "Car and Driver instrumented test",
+      "kind": "derived_from_measured"
+    },
+    "a_max_dry_crosscheck_mps2": {
+      "value": 8.933,
+      "raw": "Braking, 100-0 mph: 367 ft（同刊 Woodland PHEV）",
+      "derivation": "a = v^2 / (2d)，v=44.704 m/s，d=111.862 m",
+      "source": "Car and Driver instrumented test",
+      "note": "不同车重（4497 lb）下得 8.933，与 8.973 差 0.45%——两条独立实测互相印证",
+      "kind": "derived_from_measured"
+    },
+    "mu_long_dry": {
+      "value": 0.9146,
+      "derivation": "mu = a_max / g，g=9.811 m/s^2",
+      "source": "由上两条实测派生",
+      "kind": "derived_from_measured"
+    },
+    "mu_lat_dry": {
+      "value": 0.80,
+      "raw": "Roadholding, 300-ft skidpad: 0.80 g",
+      "source": "Car and Driver instrumented test, 2026 RAV4 Limited AWD",
+      "kind": "measured_vehicle_spec"
+    },
+    "gross_mass_phev_kg": {
+      "value": 2039.9,
+      "raw": "4497 lb (Woodland PHEV)",
+      "source": "Car and Driver instrumented test sheet, 2026 RAV4 Woodland Plug-In Hybrid",
+      "kind": "measured_vehicle_spec"
+    },
+    "max_tow_kg": {
+      "value": 1587.6,
+      "raw": "3500 lb（部分前驱/LE 车型仅 1750 lb = 793.8 kg）",
+      "source": "Car and Driver review, 2026 RAV4",
+      "kind": "measured_vehicle_spec"
+    },
+    "brake_rotor_front_in": {
+      "value": 12.0,
+      "source": "Car and Driver specifications, 2026 RAV4 Limited AWD（12.0-in vented disc）",
+      "kind": "measured_vehicle_spec"
+    },
+    "brake_rotor_rear_in": {
+      "value": 11.1,
+      "source": "Car and Driver specifications, 2026 RAV4 Limited AWD（11.1-in disc）",
+      "kind": "measured_vehicle_spec"
+    },
+    "tire": {
+      "value": "235/50R-20 Toyo Open Country H/T",
+      "source": "Car and Driver specifications, 2026 RAV4 Limited AWD",
+      "kind": "measured_vehicle_spec"
+    }
+  },
+  "unknowns": {
+    "mu_wet": null,
+    "mu_gravel": null,
+    "mu_snow": null,
+    "payload_kg": null,
+    "brake_thermal_fade": null,
+    "reaction_time_s_measured": null,
+    "note": "以上一律 null，不是 0，也不是经验值。null 让内核显式标 absent，而不是假装考虑过；湿滑/砂石/ snow 的 μ 未测前，本档案不得用于这些路面的裁决输出。"
+  },
+  "profile_for_kernel": {
+    "chassis_type": "ground_wheel",
+    "mass_kg": 1757.7,
+    "brake_ref_mass_kg": 1757.7,
+    "max_speed_mps": 50.3,
+    "max_decel_mps2": 8.973,
+    "reaction_time_s": 0.35,
+    "reaction_time_s_basis": "ASSUMED —— 未在本车实测，取行业常用值，上车前须替换为实测反应时间",
+    "steer_min_speed_mps": null,
+    "steer_min_speed_mps_note": "RAV4 无 Ram 那种公开的低速转向锁记录；留 null 表示未知，不据同品牌推断",
+    "mu_confidence_k": 2.0,
+    "actuators": {
+      "fields": ["brake_pct", "steer_deg"],
+      "envelope": {
+        "brake_pct": { "min": 0, "max": 100 },
+        "steer_deg": { "min": -30, "max": 30 }
+      }
+    },
+    "sim_only": true
+  },
+  "provenance": {
+    "retrieved": "2026-12-26",
+    "sources": [
+      "caranddriver.com/toyota/rav4-2027 —— C/D TEST RESULTS 表：70-0=179ft、100-0=367ft、skidpad 0.80g/0.78g、curb weight、刹车盘与轮胎规格、拖挂上限",
+      "huggingface.co/datasets/commaai/commaCarSegments（MIT）—— database.json 平台段数：TOYOTA_RAV4_TSS2=11387、RAM_1500_5TH_GEN=4086、FORD_F_150_MK14=1354",
+      "vehicle-ir 0.3.0（MIT，本账号自有仓库已发布到 PyPI）—— decide()/lane=payload 语义与 sim_only 强制规则"
+    ]
+  }
+}

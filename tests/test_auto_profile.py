@@ -8,8 +8,7 @@ import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, "tools"))
-import auto_profile as A  # noqa: E402
+from drive_gate import auto_profile as A  # noqa: E402
 from drive_gate import profile as P  # noqa: E402
 
 # 语法夹具：只验解析与装配逻辑，不是车辆数据
@@ -138,7 +137,7 @@ def test_bad_vin_rejected_locally():
 
 def test_generated_files_in_repo_still_pass_gate():
     """已生成的真实档案（来自 opendbc 克隆）逐个过门，且不得含 value=None 的空壳。"""
-    vdir = os.path.join(ROOT, "vehicles")
+    vdir = P.VEHICLES_DIR
     n = 0
     for f in sorted(os.listdir(vdir)):
         if not f.endswith(".json") or f == "measured_overrides.json":

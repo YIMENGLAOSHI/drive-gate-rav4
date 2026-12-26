@@ -1,0 +1,77 @@
+# 打 tag 即发布到 PyPI。两种通路并存，仓库里不长期存任何密钥：
+#   1) OIDC 可信发布（推荐）：需在 pypi.org 侧登记一次可信发布方（Agent 无法代做）：
+#      pypi.org → drive-gate 项目 → Publishing → Add a new publication
+#      Publisher type: GitHub Actions
+#      Owner: YIMENGLAOSHI  Repository: drive-gate-rav4  Workflow name: release.yml
+#   2) 若仓库配了 PYPI_TOKEN secret，则走 twine + API token（可随时撤销）
+# 未配置其一时，本工作流只做干跑并打印将要发布的内容——不静默跳过，也不谎称已发布。
+
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "只跑到上传前一步"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 版本单源核对（代码、pyproject、tag 三处必须一致）
+        env: { REF: "${{ github.ref }}" }
+        run: |
+          python - <<'PY'
+          import os, re, tomllib
+          code = re.search(r'__version__ = "([^"]+)"', open("drive_gate/__init__.py").read()).group(1)
+          py = tomllib.load(open("pyproject.toml", "rb"))  # 动态版本，声明应为 dynamic
+          dyn = "version" in tomllib.load(open("pyproject.toml", "rb")).get("project", {}).get("dynamic", [])
+          ref = os.environ.get("REF", "")
+          tag = ref.rsplit("/", 1)[-1]
+          print("代码版本 =", code, "| pyproject 动态版本 =", dyn)
+          assert dyn, "pyproject 应用 dynamic=['version']，避免两处各写一份"
+          if ref.startswith("refs/tags/"):
+              assert tag.lstrip("v") == code, "tag %s 与代码版本 %s 不一致" % (tag, code)
+          PY
+
+      - name: 门禁必须先过
+        run: |
+          python -m pip install -e ".[dev,data]"
+          python -m pytest tests -q
+          drive-gate check
+
+      - name: 构建
+        run: |
+          python -m pip install build twine
+          python -m build
+          twine check dist/*
+
+      - name: 发布（OIDC 可信发布）
+        if: env.PYPI_TOKEN == '' && github.event_name == 'push'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
+
+      - name: 发布（API token）
+        if: env.PYPI_TOKEN != ''
+        run: twine upload --username __token__ --password "$PYPI_TOKEN" dist/*
+
+      - name: 未配置发布方时如实说明
+        if: env.PYPI_TOKEN == '' && github.event_name == 'workflow_dispatch'
+        run: echo "干跑完成：产物已构建并通过 twine check，未上传（需在 PyPI 侧登记可信发布方或配置 PYPI_TOKEN）"

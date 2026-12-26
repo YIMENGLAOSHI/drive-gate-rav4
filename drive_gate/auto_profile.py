@@ -24,7 +24,8 @@ import urllib.parse
 import urllib.request
 
 G_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MEASURED = os.path.join(G_ROOT, "vehicles", "measured_overrides.json")
+PKG = os.path.dirname(os.path.abspath(__file__))
+MEASURED = os.path.join(PKG, "vehicles", "measured_overrides.json")
 
 # 49 CFR 571.135 S7.7.4(a)：100 km/h 起，发动机熄火，踏板力 ≤500 N，GVWR 载荷，PFC 1.02
 CFR = {"cite": "49 CFR 571.135 S7.7.4(a)（eCFR 当前版本）",
@@ -95,16 +96,20 @@ def parse_platforms(root: str) -> dict:
             if not names:
                 continue
             specs = docs = None
+            dbc = None
             for a in node.value.args:
                 if isinstance(a, ast.Call) and "CarSpecs" in (getattr(a.func, "id", "") or getattr(a.func, "attr", "")):
                     specs = _call_kw(a)
+                elif isinstance(a, ast.Call) and getattr(a.func, "id", "") == "dbc_dict":
+                    # dbc_dict 是位置参数，不在 CarSpecs 关键字里；漏了就会丢掉 DBC 文件名
+                    dbc = [x.value for x in a.args if isinstance(x, ast.Constant) and isinstance(x.value, str)]
                 elif isinstance(a, ast.List) and docs is None:
                     docs = _docs_of(a)
             if specs is None:
                 continue
             rel = os.path.relpath(vf, root).replace("\\", "/")
             plats[names[0]] = {"brand": brand, "file": rel, "line": node.lineno,
-                               "specs": specs, "docs": docs or []}
+                               "specs": specs, "docs": docs or [], "dbc": dbc or []}
     return plats
 
 
@@ -240,7 +245,9 @@ def build(platform: str, opendbc: str, mass=None) -> dict:
             "package_gated": bool(pkgs),
             "package_note": ("该平台在 opendbc 文档中标明需要选装包 %s —— 装不装得起来取决于具体车的配置，不能假设存在"
                              % "、".join(pkgs)) if pkgs else "opendbc 未标注额外包要求",
-            "dbc": [v for v in (sp.get("dbc") or "").split(",") if v] if isinstance(sp.get("dbc"), str) else None,
+            "dbc": p.get("dbc") or [],
+            "dbc_note": ("opendbc 的 dbc_dict 位置参数，指向 opendbc/car/%s/ 下的 .dbc（MIT）；"
+                         "上车解码 CAN 用这些文件，本仓不凭记忆写报文 ID" % p["brand"]) if p.get("dbc") else None,
             "raw_specs": sp,
         },
         "measured": {
@@ -339,7 +346,7 @@ def main(argv=None) -> int:
             prof["unknowns"]["note"] += (" 整备质量字段为空，此处取 GVWR 等级上界：比真车更重，"
                                          "同制动力矩下减速度更小，属保守方向。")
     tag = "-vin-" + vinfo["vin"][-6:].lower() if vinfo else ""
-    out = os.path.join(G_ROOT, "vehicles", platform.lower() + tag + ".json")
+    out = os.path.join(PKG, "vehicles", platform.lower() + tag + ".json")
     json.dump(prof, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     from drive_gate import profile as P
     checked = P.validate(prof, out)

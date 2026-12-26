@@ -2,6 +2,7 @@ name: ci
 on:
   push:
   pull_request:
+
 jobs:
   gate:
     runs-on: ubuntu-latest
@@ -9,30 +10,79 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-      - run: pip install -r requirements.txt
+          python-version: "3.12"
+      - run: pip install -e ".[dev,data]"
       # 三道门都必须活着：来路门、来源头门、非执行门
       - run: python -m pytest tests -q
+      - name: 三道门自检（每道都要证明它会拦东西）
+        run: drive-gate check
       - name: 档案来路自检（无出处数字即失败）
         run: |
           python - <<'PY'
-          import sys
-          sys.path.insert(0, ".")
           from drive_gate import profile
-          print("已核实条目：", profile.validate(profile.load("vehicles/rav4_2026.json"), "rav4_2026.json"))
-          print("模型未知项：", profile.unknown_fields(profile.load("vehicles/rav4_2026.json")))
+          prof = profile.load(profile.default_dir() + "/rav4_2026.json")
+          print("已核实条目：", profile.validate(prof, "rav4_2026.json"))
+          print("模型未知项：", profile.unknown_fields(prof))
           PY
       - name: 无来源头的记录必须被拒（不留实验通道）
         run: |
           python - <<'PY'
-          import sys
-          sys.path.insert(0, ".")
-          from drive_gate import shadow
+          from drive_gate import shadow, profile
           open("/tmp/bad.jsonl", "w").write('{"speed_kmh": 100, "distance_m": 30}\n')
           try:
-              shadow.run("vehicles/rav4_2026.json", "/tmp/bad.jsonl")
+              shadow.run(profile.default_dir() + "/rav4_2026.json", "/tmp/bad.jsonl")
           except shadow.InputError as e:
               print("拒收 OK：", e)
           else:
               raise SystemExit("假门：无来源头的记录居然跑通了")
+          PY
+
+  install:
+    # 装到干净环境、在仓库外运行：证明这是可安装的产品，不是只能 clone 下来跑的脚本堆
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install build
+      - run: python -m build --wheel --sdist
+      - run: python -m venv .venv-test && .venv-test/bin/pip install -q dist/*.whl
+      - name: 仓库外运行 CLI
+        run: |
+          cd /
+          /home/runner/work/drive-gate-rav4/drive-gate-rav4/.venv-test/bin/drive-gate profiles | tee /tmp/out.txt
+          grep -q "rav4_2026" /tmp/out.txt
+          grep -q "实测反算" /tmp/out.txt
+          /home/runner/work/drive-gate-rav4/drive-gate-rav4/.venv-test/bin/drive-gate check
+      - name: wheel 内含车辆档案（package-data 生效）
+        run: python -c "import zipfile,glob;w=glob.glob('dist/*.whl')[0];ns=[n for n in zipfile.ZipFile(w).namelist() if n.startswith('drive_gate/vehicles/')];print(len(ns),'份档案随包发布');assert len(ns)>=10"
+
+  real-data:
+    # 真实行驶记录通路：公开 MIT 数据集 → sha256 逐字节校验 → 分帧 → capnp 解析
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: git clone --depth 1 https://github.com/commaai/opendbc.git /tmp/opendbc
+      - run: pip install -e ".[dev,data]"
+      - name: 解析一段真实记录并断言可校验、可分帧、可解出 CAN
+        env:
+          OPENDBC: /tmp/opendbc
+        run: |
+          python - <<'PY'
+          import json
+          from drive_gate import segments, rlog
+          db = segments.load()                      # 有缓存读缓存，否则从 HF 取（MIT）
+          entry = db["TOYOTA_RAV4_TSS2"][0]
+          rep = rlog.analyze("/tmp/opendbc", entry, "/tmp/segcache")
+          print(json.dumps({k: v for k, v in rep.items() if k != "event_kinds"}, ensure_ascii=False, indent=1))
+          print("事件类型 =", rep["event_kinds"])
+          assert rep["sha256_ok"] is True, "sha256 校验没过"
+          assert rep["messages"] > 1000, "分帧数异常：%s" % rep["messages"]
+          assert rep["n_can_rows"] > 1000, "没解出 CAN 报文：%s" % rep["n_can_rows"]
+          assert rep["unique_can_ids"] > 5, "CAN ID 种类过少，可能解析错位：%s" % rep["unique_can_ids"]
+          assert "can" in rep["event_kinds"]
           PY

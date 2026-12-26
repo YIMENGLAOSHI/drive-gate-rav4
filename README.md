@@ -1,101 +1,87 @@
-# drive-gate（RAV4 实测档案 · 影子模式 · LLM 只建议）
+# drive-gate
 
-一句话：**把有出处的物理量送进车里跑判定，把大模型留在只能说话的位置。**
+一句话：**给任意车型生成"有出处"的车辆参数档案，在车上只做影子判定并留下可复算记录；大模型只提建议，拿不到执行权。**
 
-## 为什么是 RAV4，不是别的车
+不需要有车，也不需要你相信任何"经验值"。
 
-不留实验通道——只用**已经有真实物理数据**的车型。三个条件同时满足的只有它：
-
-| 条件 | RAV4 | Ram 1500 / TRX | Ford F-150 |
-|---|---|---|---|
-| ACC + 车道居中是否标配 | **标配（TSS）** | **选装**（随 Advanced Safety Group / M1 包） | 选装 |
-| 公开行驶数据段数（MIT 数据集） | **11,387** | 4,086 | 1,354 |
-| 公开仪器实测（制动/横摆/整备） | **有，且两条独立互证** | 需另行取证 | 需另行取证 |
-
-Ram 那条要特别说明：TRX 的 ACC 是配置包依赖项，不能假设存在。
-
-## 数据来路（每条都能自己复算）
-
-- 70–0 mph = 179 ft、100–0 mph = 367 ft、滑移圆 0.80 g、整备 3875 lb、盘径、轮胎、拖挂 3500 lb：Car and Driver 仪器测试表（2026 RAV4 Limited AWD / Woodland PHEV）
-- 由制现实算：`a = v²/(2d)` → **8.973 m/s²**（μ=0.9146）；100–0 那条独立给 **8.933 m/s²**，差 **0.45%**。两条互证才敢用
-- 行驶段数：`commaai/commaCarSegments`（MIT）`database.json`
-
-未测的一律写 `null`，不填经验值：湿滑/砂石/积雪 μ、满载质量、制动热衰减、实车反应时间。`null` 会让内核标 `absent`，而不是假装考虑过。
-
-## 三道硬门（都有反向对照测试）
-
-1. **来路门** `drive_gate/profile.py`：`measured.*` 没有 `source` 或 `derivation` → 拒绝装载；裸数字、`kind=from_experience`、像占位整数的 0.80/1.00 一律挡下。建仓第一天它就把我自己漏写出处的一条拦住了。
-2. **来源头门** `drive_gate/shadow.py`：输入记录第一行必须带 `{"header":true,"source":"can|device",...}`，否则拒跑。`source` 非车端时回执自动标 `data_class":"fixture"`，演示件不可能冒充车端数据。回执逐帧哈希链接，篡改一帧指纹即变（`tests/test_shadow_receipt.py` 含正向对照：未篡改时逐帧可复算）。
-3. **非执行门** `drive_gate/advisor.py`：模型输出只保留 `advisory_text` 与 `requested_action`；出现 `payload`/`brake_pct`/`steer_deg`/`a_target_frac` 等执行字段 → 丢弃并记账；`requested_action` **只允许更保守**，反向放松直接拒绝。再用 `verify_non_executive()` 跑带/不带建议两次内核，断言执行语义（payload、a_target_frac、lane、动作级）完全相同——这是机器证明，不是口头承诺。建议车道 `lane="slow_advice"` 由内核结构保证 `payload={}`。
-
-## 自动适配任意车（不假设任何人有车）
-
-前面那套是"某台车的实测档案"。真正能用的是这条通路：**给一个平台代码或一个 VIN，生成档案**，参数全部来自一手机器可读数据，不针对某台车猜配置。
+## 30 秒跑起来
 
 ```bash
-git clone --depth 1 https://github.com/commaai/opendbc.git   # MIT
-python tools/auto_profile.py --list                    # 解析到 206 个平台，其中 81 个标明需选装包
-python tools/auto_profile.py HYUNDAI_IONIQ_5           # → vehicles/hyundai_ioniq_5.json
-python tools/auto_profile.py --vin <17位VIN>            # 先 vPIC 解码，再对到 opendbc 平台
+pip install drive-gate          # 或：pip install git+https://github.com/YIMENGLAOSHI/drive-gate-rav4.git
+
+drive-gate check                # 三道门是不是真的在拦东西（含反向对照）
+drive-gate profiles             # 已带档案的车：参数从哪来、可信到什么程度
+drive-gate auto TOYOTA_RAV4_TSS2    # 给任意平台自动生成档案
+drive-gate auto --vin 1HGCM82633A004352    # 给一辆具体的车（VIN 解码）生成档案
+# 上例是 NHTSA 文档用的示例 VIN（实测可解码）。若年款超出 opendbc 覆盖范围，
+# 程序会报错退出而不是硬塞一个“最像的平台”。
 ```
 
-三个来源，各自能查：
+`drive-gate check` 的输出长这样（每道门都必须"拦下一次"才算数）：
 
-| 拿什么 | 来源 | 说明 |
+```
+1) 来路门：无出处的数字必须被拒        [OK] 无 source 被拒 …
+2) 来源头门：不带来源头的记录跑不起来   [OK] 缺少来源头 …
+3) 非执行门：LLM 不得携带执行字段      [OK] 执行字段被丢弃并记账 ['payload']
+```
+
+## 常用命令
+
+| 命令 | 干什么 |
+|---|---|
+| `drive-gate check` | 自检三道门，任何一道变成假门就返回非零 |
+| `drive-gate profiles` | 列出全部档案：制动来源（实测反算 / 法规下界）、是否需要选装包、质量 |
+| `drive-gate auto <平台代码>` | 从 opendbc 源码生成该平台档案（`--list` 看全部 206 个平台） |
+| `drive-gate auto --vin <VIN>` | 先 NHTSA vPIC 解码，再对到平台；对不上就报错，不硬塞 |
+| `drive-gate segments` | 哪些车型有公开真实行驶数据（RAV4 11,387 段，全场最多） |
+| `drive-gate rlog <平台或段号>` | 下载一段真实行驶记录，逐字节校验后解析出 CAN |
+| `drive-gate record --channel COM7 …` | 上车只读采集 CAN（需 `pip install -e ".[can]"`） |
+| `drive-gate shadow runs/day1.jsonl --out runs/day1.receipt.json` | 逐帧裁决，输出带哈希链的回执 |
+
+## 参数为什么可信（也说不可信的部分）
+
+| 参数 | 来源 | 可信度 |
 |---|---|---|
-| 轴距 / 转向比 / 质心前移 / **最低转向车速** / 最低激活车速 / 胎刚系数 / DBC 名 | `opendbc/car/*/values.py` 的 `CarSpecs`（AST 解析，档案里记 `文件:行号`） | MIT，一手工程数据 |
-| **ACC/车道居中要不要选装包** | `CarDocs` 的 `package` 字段 | 206 个平台里 **81 个标明需要包**，例如 IONIQ 5 要 Highway Driving Assist I/II、F-150 要 Co-Pilot360 Assist 2.0、Bolt EUV 要带 ACC 的 2LT、Prius 要 Toyota Safety Sense P。`package="All"` 才算无需包 |
-| 制动能力下界 | **49 CFR 571.135 S7.7.4(a)**（eCFR 原文核过） | 100 km/h 至停 ≤70 m（230 ft），发动机熄火、踏板力 ≤500 N、GVWR 载荷、PFC 1.02 → 反算 **a ≥ 5.511 m/s²**。这是美国境内任何合法轻车都被强制保证的值，所以能对任意车给出保守默认而不做假设 |
-| 整备质量 | NHTSA vPIC `DecodeVinValues`（`CurbWeightLB`，缺失则用 `GVWR` 等级 kg 上界） | 该条是踩出来的：`getmodelsformakeyear` 只返回 `Make_ID/Make_Name/Model_ID/Model_Name`，**不含任何重量字段**——我第一版拿错了接口，实查后换成 VIN 解码 |
+| 轴距、转向比、最低转向车速、胎刚系数 | **opendbc 源码** `CarSpecs`（MIT），档案里记 `文件:行号` | 一手工程数据，可复查 |
+| 这车有没有 ACC / 要不要选装包 | **opendbc `CarDocs.package`**：206 个平台里 **81 个标明需要包** | 明确到包名，例如 F-150 要 Co-Pilot360 Assist 2.0 |
+| 制动减速度（默认） | **49 CFR 571.135 S7.7.4(a)**：100 km/h 至停 ≤70 m（熄火、≤500 N、GVWR）→ 反算 **5.511 m/s²** | 法规强制的最差性能下界，对任何美国合法轻车成立；**保守，不是真车能力** |
+| 制动减速度（有实测时） | 第三方仪器实测反算，例：RAV4 70–0=179 ft → 8.973 m/s²，另一条 100–0=367 ft → 8.933 m/s² | 两条独立实测差 **0.45%** 才敢用 |
+| 整备质量 | **NHTSA vPIC VIN 解码**（`CurbWeightLB`；缺则用 GVWR 等级上界并注明） | 具体到一辆车；拿不到就写 `null` |
 
-自动生成档案 9 份的实测对照（都过来路门）：
+**没测的就留空**：湿滑 / 砂石 / 积雪的附着系数、满载质量、制动热衰减、实车反应时间——一律 `null`，由内核标 `absent`，不填"典型值"。
 
-```
-平台                  包门控  轴距m    转向比  最低转向车速  质量
-TOYOTA_RAV4_TSS2      无      2.68986  14.3   0.0          null
-TOYOTA_PRIUS          需包    2.7      15.74  0.0          null
-HONDA_ACCORD          无      2.83     16.33  0.0          null
-HYUNDAI_IONIQ_5       需包    2.97     14.26  0.0          null
-FORD_F_150_MK14       需包    3.69     17.0   0.0          null
-RAM_1500_5TH_GEN      无      3.88     16.3   **14.5**     null
-TESLA_MODEL_3         无      2.875    12.0   0.0          null
-SUBARU_OUTBACK        无      2.67     17.0   0.0          null
-CHEVROLET_BOLT_EUV    需包    2.63779  16.8   0.0          null
-```
+## 三道门（大白话版）
 
-`RAM_1500_5TH_GEN` 的 **14.5 m/s（≈32 mph）最低转向车速**来自 opendbc 源码，不是我引用的社群说法——这正好把 Ram 低速转向锁从"传闻"升级成"有出处的参数"，并且直接喂给能力门：低于该速度时 `stop→evade` 会被 CAP2 挡回 `stop`。其余平台为 0.0，即无此限制。
+1. **来路门**——数字没有出处就不让进。裸数字、"经验值"、看着像占位的整数（0.80、1.00）全部拒收。建仓第一天它拦下了我自己漏写出处的三条参数。
+2. **来源头门**——行驶记录必须声明来源（`{"header":true,"source":"can"}`）。没来源的跑不起来；来源不是车端的，回执自动打上 `data_class=fixture`，演示数据不可能冒充真车数据。回执本身逐帧哈希链接，改一个数字，链就断。
+3. **非执行门**——大模型的回答只保留"给人看的文字"和"更保守的动作请求"。它想指定刹车百分比、转角、目标减速度 → 丢弃并记账；它想放松（"踩油门通过"）→ 拒绝。然后带建议、不带建议各跑一次内核，证明**下发的指令逐字没变**。这是机器证明，不是口头承诺。
 
-质量列全是 `null`：示例档案都没带 VIN。没带 VIN 就走 `mass_model=absent_no_ref_mass`（内核显式标缺失），而不是填一个"典型值"。
+## 装到车上
 
+本仓**只读总线，不写总线**。`sim_only` 仍然是 `true`：
 
-
-## sim_only 仍是 true（故意不摘）
-
-`vehicleir` 对 `profile_override` 一律把 `sim_only` 钉回 `true`——"不许用覆盖来假装上过真车"。实测参数只是必要条件；要摘标记，须在档案里给出 `on_vehicle_record`（在环记录链 + 帧数），本仓的校验会替你把关（零帧、缺链、两处不一致都会被拒）。
-
-## 上车路径
+- 没有环闭环记录之前，这个标记不该摘，也摘不掉（内核侧会强制钉回 `true`）；
+- 想要它变成 `false`，档案里必须给出在环记录链和帧数，否则校验直接拒装。
 
 ```bash
-pip install vehicle-ir>=0.3.0 python-can cantools
-# 1. 只读总线，先拿真实记录（DBC 用 opendbc，MIT；信号名以该文件为准，本仓不硬编码报文 ID）
-python tools/recorder.py --interface slcan --channel COM7 --dbc toyota_rav4_2020.dbc \
-    --map map.example.json --out runs/day1.jsonl --seconds 300
-# 2. 影子裁决，产出可复算回执链
-python -c "from drive_gate import shadow; shadow.run('vehicles/rav4_2026.json','runs/day1.jsonl','runs/day1.receipt.json')"
-# 3. 看哪些车型有真实数据可复算
-python tools/segments.py --top 12
+pip install -e ".[can]"
+# 1) 只读采集（DBC 用 opendbc 的文件，信号名从该文件里查，本仓不硬编码报文 ID）
+drive-gate record --interface slcan --channel COM7 --dbc /path/to/xxx_generated.dbc \
+                  --map map.example.json --out runs/day1.jsonl --seconds 300
+# 2) 影子裁决 → 可复算回执
+drive-gate shadow runs/day1.jsonl --out runs/day1.receipt.json
 ```
 
-`recorder` 没硬件就报错退出，**不会**退化成假数据。没接 LLM 时内核判定照常产出（安全路径不等模型）。
+## 现在还做不到什么（不藏着）
 
-## 实时上下文
+- **没上过真车**：`sim_only=true`，所有结论都只是"读得懂总线数据之后的判定纪律"。
+- **本机 rlog 解析受阻**：`pycapnp` 在这台机器的 Python 上载入任何 schema 都会让进程硬崩（退出码 0xC0000409），换版本一样。下载、sha256 校验、解压、分帧都已实测通过（一段 RAV4 记录：1,208,791 B → 5,841,024 B，校验一致），解析步骤在 Linux 上由 CI 真跑（见 `real-data` job）。
+- **法规下界只覆盖美国轻型车**：欧洲市场等价条款（ECE R13-H）我还没核对原文，所以没写进档案。
+- **前车间距不在 CAN 上**：需要视觉或雷达提供；没有这个量就按"无目标"处理，不编一个距离出来。
+- **不做的声称**：不说"已认证"、不说"符合 ISO 26262"、不给"安全提升 X%"。这里只有可复算的判定、可追溯的出处，和会拦人的门。
 
-- 天气：Open-Meteo，免密钥，降水概率直接给（湿滑是附着系数的真实前兆）
-- 事件/新闻：`config/feeds.json` 里填你自己信任的 RSS（封路、事故、大型活动、召回）。本仓不预置第三方地址，避免写进未核实的 URL
-- 路况：TomTom/HERE/Google 需密钥；没密钥就返回 `no_key`，不造数
+## 依赖与许可
 
-上下文只能让建议更保守，且任何一路断供都不影响安全路径。
-
-## 不声称的东西
-
-不说"已认证"、不说"符合 ISO 26262"、不给"安全提升 X%"。这里只有可复算的裁决、可追溯的来路，和会拦人的门。
+- 判定内核：`vehicle-ir`（同作者，MIT，已发 PyPI）——本仓是它第一个"带真实参数"的消费方
+- 数据来源：`opendbc`（MIT）、`commaCarSegments`（MIT）、NHTSA vPIC（美国政府公开接口）、49 CFR 571.135（eCFR）
+- 本仓：**MIT**

@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from drive_gate import profile as P  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GOOD = os.path.join(ROOT, "vehicles", "rav4_2026.json")
+GOOD = os.path.join(P.VEHICLES_DIR, "rav4_2026.json")
 
 
 def base():
