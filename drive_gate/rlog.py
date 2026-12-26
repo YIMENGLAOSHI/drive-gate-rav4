@@ -124,20 +124,28 @@ def zstd_decompress(blob: bytes) -> bytes:
     return bytes(out)
 
 
-def frame_messages(buf: bytes, cap: int = 10 ** 7):
-    """rlog 分帧：4 字节小端长度 + 报文；长度全 F 是填充，跳过。"""
-    msgs, off, filler = [], 0, 0
-    while off + 4 <= len(buf) and len(msgs) < cap:
-        (size,) = struct.unpack("<I", buf[off:off + 4])
-        off += 4
-        if size == FILLER:
-            filler += 1
-            continue
-        if size == 0 or off + size > len(buf):
-            break
-        msgs.append(buf[off:off + size])
-        off += size
-    return {"messages": msgs, "n": len(msgs), "filler": filler, "bytes_left": len(buf) - off}
+def read_events(mod, dat: bytes, limit: int = 10 ** 7) -> dict:
+    """读 rlog。做法与 opendbc/car/logreader.py 一致：`Event.read_multiple_bytes(dat)`。
+
+    这里刻意**不自己按长度分帧**：rlog 是 capnp 报文的串联，长度前缀是我一开始凭空加的假设，
+    实测对不上（第一条 71B、第二条 740B 之后就走飞了）。官方读法直接交给 capnp 自己走边界。
+    `mod` 由调用方传入（便于离线注入假 schema 做单元验证）。
+    """
+    kinds, can_rows, corrupted = {}, [], 0
+    try:
+        for i, ev in enumerate(mod.Event.read_multiple_bytes(dat)):
+            if i >= limit:
+                break
+            w = ev.which()
+            kinds[w] = kinds.get(w, 0) + 1
+            if w == "can":
+                for j, c in enumerate(ev.can):
+                    can_rows.append((i, j, c.address, bytes(c.dat), c.src, c.busTimeDEPRECATED))
+    except Exception as exc:                       # 尾部损坏报文：官方也只是告警后停止
+        corrupted += 1
+        kinds["_corrupted_" + type(exc).__name__] = kinds.get("_corrupted_" + type(exc).__name__, 0) + 1
+    return {"event_kinds": kinds, "can": can_rows, "n_events": sum(
+        v for k, v in kinds.items() if not k.startswith("_")), "corrupted": corrupted}
 
 
 def probe_capnp(opendbc: str, timeout: int = 90) -> dict:
@@ -168,25 +176,6 @@ def load_schema(opendbc: str):
     import capnp
     capnp.remove_import_hook()
     return capnp.load(os.path.join(cap, "rlog.capnp"), imports=[cap])
-
-
-def read_can(rlog_mod, messages, limit: int = 10 ** 6):
-    """只取 can 事件：{address, dat, src, busTime}，逐条带上帧序号以便对齐时间。"""
-    out, errs, kinds = [], 0, {}
-    for i, m in enumerate(messages):
-        try:
-            ev = rlog_mod.Event.from_bytes(m, traversal_limit_in_words=2 ** 26)
-            w = ev.which()
-        except Exception:
-            errs += 1
-            continue
-        kinds[w] = kinds.get(w, 0) + 1
-        if w == "can":
-            for j, c in enumerate(ev.can):
-                out.append((i, j, c.address, bytes(c.dat), c.src, c.busTimeDEPRECATED))
-        if len(out) >= limit:
-            break
-    return {"can": out, "n_can_rows": len(out), "parse_errors": errs, "event_kinds": kinds}
 
 
 def dbc_files(opendbc: str, names) -> list:
@@ -254,14 +243,13 @@ def decel_stats(accels) -> dict:
 def analyze(opendbc: str, platform_entry: str, cache_dir: str, name="rlog.zst") -> dict:
     got = fetch_segment(platform_entry, cache_dir, name=name)
     raw = zstd_decompress(got["blob"])
-    fr = frame_messages(raw)
     rep = {"segment": got["path"], "sha256": got["sha256"], "sha256_ok": got["sha256_ok"],
-           "compressed_bytes": got["bytes"], "raw_bytes": len(raw),
-           "messages": fr["n"], "filler": fr["filler"], "bytes_left": fr["bytes_left"]}
+           "compressed_bytes": got["bytes"], "raw_bytes": len(raw)}
     sch = load_schema(opendbc)
-    can = read_can(sch, fr["messages"])
-    rep["event_kinds"] = can["event_kinds"]
-    rep["n_can_rows"] = can["n_can_rows"]
-    rep["parse_errors"] = can["parse_errors"]
-    rep["unique_can_ids"] = len({r[2] for r in can["can"]})
+    r = read_events(sch, raw)
+    rep["n_events"] = r["n_events"]
+    rep["event_kinds"] = r["event_kinds"]
+    rep["n_can_rows"] = len(r["can"])
+    rep["unique_can_ids"] = len({x[2] for x in r["can"]})
+    rep["corrupted"] = r["corrupted"]
     return rep

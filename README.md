@@ -34,7 +34,7 @@ drive-gate auto --vin 1HGCM82633A004352    # 给一辆具体的车（VIN 解码�
 | `drive-gate auto <平台代码>` | 从 opendbc 源码生成该平台档案（`--list` 看全部 206 个平台） |
 | `drive-gate auto --vin <VIN>` | 先 NHTSA vPIC 解码，再对到平台；对不上就报错，不硬塞 |
 | `drive-gate segments` | 哪些车型有公开真实行驶数据（RAV4 11,387 段，全场最多） |
-| `drive-gate rlog <平台或段号>` | 下载一段真实行驶记录，逐字节校验后解析出 CAN |
+| `drive-gate rlog <平台或段号>` | 下载一段真实行驶记录：校验 sha256 → 解压 → 读出事件与 CAN 报文 |
 | `drive-gate record --channel COM7 …` | 上车只读采集 CAN（需 `pip install -e ".[can]"`） |
 | `drive-gate shadow runs/day1.jsonl --out runs/day1.receipt.json` | 逐帧裁决，输出带哈希链的回执 |
 
@@ -75,7 +75,7 @@ drive-gate shadow runs/day1.jsonl --out runs/day1.receipt.json
 ## 现在还做不到什么（不藏着）
 
 - **没上过真车**：`sim_only=true`，所有结论都只是"读得懂总线数据之后的判定纪律"。
-- **本机 rlog 解析受阻**：`pycapnp` 在这台机器的 Python 上载入任何 schema 都会让进程硬崩（退出码 0xC0000409），换版本一样。下载、sha256 校验、解压、分帧都已实测通过（一段 RAV4 记录：1,208,791 B → 5,841,024 B，校验一致），解析步骤在 Linux 上由 CI 真跑（见 `real-data` job）。
+- **本机 rlog 解析受阻**：`pycapnp` 在这台机器的 Python 上载入任何 schema 都会让进程硬崩（退出码 0xC0000409），换版本一样。已实测通过的是取址与完整性：LFS 指针换真地址、下载 1,208,791 B、**sha256 与指针逐字节一致**、zstd 解出 5,841,024 B。报文读取按官方 `opendbc/car/logreader.py` 的写法交给 `Event.read_multiple_bytes`（我一开始自己加了“4 字节长度前缀”的分帧假设，实测走不通，已删除）；解析本身在 Linux runner 上由 CI 的 `real-data` job 真跑。
 - **法规下界只覆盖美国轻型车**：欧洲市场等价条款（ECE R13-H）我还没核对原文，所以没写进档案。
 - **前车间距不在 CAN 上**：需要视觉或雷达提供；没有这个量就按"无目标"处理，不编一个距离出来。
 - **不做的声称**：不说"已认证"、不说"符合 ISO 26262"、不给"安全提升 X%"。这里只有可复算的判定、可追溯的出处，和会拦人的门。

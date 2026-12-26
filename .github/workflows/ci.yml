@@ -101,22 +101,19 @@ jobs:
               assert got["sha256_ok"] is True, "sha256 与 LFS 指针不符 → 传输损坏，数据判废"
 
               raw = rlog.zstd_decompress(got["blob"])
-              note("解压 %d → %d B" % (got["bytes"], len(raw)))
-              fr = rlog.frame_messages(raw)
-              note("分帧 n=%d ｜ 填充=%d ｜ 残字节=%d ｜ 首帧长度=%d"
-                   % (fr["n"], fr["filler"], fr["bytes_left"], len(fr["messages"][0]) if fr["messages"] else -1))
-              assert fr["n"] > 1000, "分帧只有 %d 条，说明 rlog 的分帧假设不成立" % fr["n"]
+              note("解压 %d → %d B（zstd 魔数 %s）" % (got["bytes"], len(raw), raw[:2].hex()))
+              assert len(raw) > 10 ** 6, "解压尺寸异常"
 
               cap = "/tmp/opendbc/opendbc/car"
               note("capnp 探测 = %s" % rlog.probe_capnp(cap))
               sch = rlog.load_schema("/tmp/opendbc")
-              can = rlog.read_can(sch, fr["messages"])
-              note("事件种类=%s ｜ CAN 行=%d ｜ 解析失败=%d"
-                   % (can["event_kinds"], can["n_can_rows"], can["parse_errors"]))
+              can = rlog.read_events(sch, raw)
+              note("事件种类=%s ｜ CAN 行=%d ｜ 损坏批次=%d"
+                   % (can["event_kinds"], len(can["can"]), can["corrupted"]))
               ids = sorted({r[2] for r in can["can"]})
               note("唯一 CAN ID 数=%d 样本=%s" % (len(ids), [hex(i) for i in ids[:8]]))
               assert can["event_kinds"].get("can", 0) > 100, "can 事件太少：%s" % can["event_kinds"]
-              assert can["n_can_rows"] > 1000, "没解出 CAN 报文"
+              assert len(can["can"]) > 1000, "没解出 CAN 报文：%d" % len(can["can"])
               assert len(ids) > 5, "CAN ID 过少，可能解析错位"
 
               # 平台自己的 DBC（来自 opendbc 的 dbc_dict，不凭记忆写报文 ID）

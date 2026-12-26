@@ -43,25 +43,65 @@ def test_segment_path_rejects_malformed():
             rlog.segment_path(bad)
 
 
-def test_framing_handles_filler_and_trailing():
-    msgs = [b"\x01\x02\x03", b"\x0f" * 20, b"tail"]
-    buf = b"".join(struct.pack("<I", len(m)) + m for m in msgs)
-    buf = struct.pack("<I", rlog.FILLER) + buf + b"\x00\x00"      # 前置填充 + 尾部残字节
-    fr = rlog.frame_messages(buf)
-    assert fr["n"] == 3 and fr["filler"] == 1
-    assert fr["messages"] == msgs
-    assert fr["bytes_left"] == 2
+class _FakeCan:
+    def __init__(self, addr, dat, src, bt):
+        self.address, self.dat, self.src, self.busTimeDEPRECATED = addr, dat, src, bt
 
 
-def test_framing_stops_on_overrun():
-    buf = struct.pack("<I", 99) + b"short"          # 声明长度超出实际 → 必须停，不能截一半当报文
-    fr = rlog.frame_messages(buf)
-    assert fr["n"] == 0 and fr["messages"] == []
+class _FakeEvent:
+    """假 schema：用来验我的聚合逻辑，不依赖 pycapnp（本机它是坏的）。"""
+
+    def __init__(self, which, can=None):
+        self._w, self.can = which, can or []
+
+    def which(self):
+        return self._w
 
 
-def test_zero_length_not_emitted():
-    buf = struct.pack("<I", 0) + b"junk"
-    assert rlog.frame_messages(buf)["n"] == 0
+class _FakeMod:
+    class Event:
+        @staticmethod
+        def read_multiple_bytes(dat):
+            return [
+                _FakeEvent("initData"),
+                _FakeEvent("can", [_FakeCan(0x351, b"\x01\x02", 0, 100), _FakeCan(0x280, b"\x03", 0, 101)]),
+                _FakeEvent("carParams"),
+                _FakeEvent("can", [_FakeCan(0x351, b"\x04", 0, 200)]),
+            ]
+
+
+def test_read_events_uses_official_reader_shape():
+    r = rlog.read_events(_FakeMod, b"ignored")
+    assert r["n_events"] == 4
+    assert r["event_kinds"]["can"] == 2 and r["event_kinds"]["initData"] == 1
+    assert r["corrupted"] == 0
+    assert r["can"] == [(1, 0, 0x351, b"\x01\x02", 0, 100), (1, 1, 0x280, b"\x03", 0, 101),
+                        (3, 0, 0x351, b"\x04", 0, 200)]
+
+
+def test_read_events_counts_corruption_without_losing_prior_rows():
+    """尾部损坏必须被记下来，而不是当成"一条都没解析出来"。"""
+    class BoomMod:
+        class Event:
+            @staticmethod
+            def read_multiple_bytes(dat):
+                yield _FakeEvent("can", [_FakeCan(1, b"\x00", 0, 0)])
+                raise ValueError("truncated")
+
+    r = rlog.read_events(BoomMod, b"")
+    assert r["n_events"] == 1 and r["corrupted"] == 1
+    assert r["event_kinds"].get("_corrupted_ValueError") == 1
+
+
+def test_read_events_respects_limit():
+    class BigMod:
+        class Event:
+            @staticmethod
+            def read_multiple_bytes(dat):
+                for _ in range(10):
+                    yield _FakeEvent("can", [_FakeCan(1, b"", 0, 0)])
+
+    assert rlog.read_events(BigMod, b"", limit=3)["n_events"] == 3
 
 
 def test_zstd_roundtrip():
