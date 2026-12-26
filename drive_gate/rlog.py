@@ -33,7 +33,11 @@ class RlogError(RuntimeError):
 
 
 def _open(url, timeout=180):
-    return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout)
+    # 允许传 str 或已构造好的 Request（HEAD 需要 method=）。此前把 Request 再包一层，
+    # urlopen 会报 "unknown url type: urllib.request.Request object"（CI 实测踩到）。
+    if not isinstance(url, urllib.request.Request):
+        url = urllib.request.Request(url, headers=UA)
+    return urllib.request.urlopen(url, timeout=timeout)
 
 
 # ---------- 取址（照官方 loader 的规则） ----------

@@ -9,6 +9,7 @@ import io
 import os
 import struct
 import sys
+import urllib.request
 
 import pytest
 
@@ -142,6 +143,31 @@ def test_stats_quantiles_ordered():
 def test_stats_ignores_positive_and_zero():
     assert rlog.decel_stats([1.0, 0.0]) == {"n": 0}
     assert rlog.decel_stats([-2.0, 3.0])["n"] == 1
+
+
+def test_open_accepts_request_without_double_wrapping(monkeypatch):
+    """CI 真踩过：把 Request 再包一层 Request，urlopen 会报 unknown url type。"""
+    seen = {}
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_urlopen(obj, timeout=None):
+        seen["obj"] = obj
+        return Resp(b"")
+
+    monkeypatch.setattr(rlog.urllib.request, "urlopen", fake_urlopen)
+    req = urllib.request.Request("https://example.invalid/x", method="HEAD", headers=rlog.UA)
+    with rlog._open(req) as r:
+        r.read()
+    assert isinstance(seen["obj"], urllib.request.Request)
+    assert seen["obj"].get_method() == "HEAD"
+    rlog._open("https://example.invalid/y")
+    assert isinstance(seen["obj"], urllib.request.Request)
 
 
 def test_probe_reports_unusable_path_without_crashing():
