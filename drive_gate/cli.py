@@ -7,6 +7,7 @@
     drive-gate segments --top 10           哪些车有真实行驶数据
     drive-gate shadow runs/day1.jsonl      逐帧裁决 + 哈希链回执
     drive-gate rlog TOYOTA_RAV4_TSS2       取一段公开真实记录，校验并解析
+    drive-gate onboard <VIN|平台代码>     F1 车型适配：身份→平台→报文→法规→缺项清单
     drive-gate record --channel COM7 ...   上车只读采集
 """
 from __future__ import annotations
@@ -130,6 +131,11 @@ def main(argv=None) -> int:
     r = sub.add_parser("rlog", help="取一段公开真实记录并解析")
     r.add_argument("entry", nargs="?", help="database.json 里的段标识，或 平台名（自动取第一段）")
     r.add_argument("--opendbc")
+    o = sub.add_parser("onboard", help="车型适配 agent：VIN/平台 → 档案 + 缺项清单 + 步骤链")
+    o.add_argument("target", help="17 位 VIN 或 opendbc 平台代码")
+    o.add_argument("--opendbc", help="opendbc 仓库路径（或环境变量 OPENDBC）")
+    o.add_argument("--out", help="报告输出目录")
+    o.add_argument("--offline", action="store_true", help="不访问 vPIC（仅平台代码可用）")
     g = sub.add_parser("record", help="上车只读采集（需 python-can）")
     g.add_argument("args", nargs=argparse.REMAINDER)
 
@@ -167,6 +173,26 @@ def main(argv=None) -> int:
         rep = rlog.analyze(od, entry, os.path.join(ROOT, "cache"))
         print(json.dumps(rep, ensure_ascii=False, indent=1))
         return 0
+    if a.cmd == "onboard":
+        from . import onboard
+        od = a.opendbc or os.environ.get("OPENDBC")
+        if not od:
+            print("需要 opendbc 路径：--opendbc 或环境变量 OPENDBC（参数不能凭空生成）", file=sys.stderr)
+            return 2
+        tgt = a.target.strip()
+        import re as _re
+        # VIN：17 位且不含 I/O/Q；其余一律按 opendbc 平台代码处理
+        is_vin = bool(_re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", tgt.upper()))
+        rep = onboard.run(vin=tgt.upper() if is_vin else None,
+                          platform=None if is_vin else tgt.upper(),
+                          opendbc=od, net=not a.offline, out_dir=a.out)
+        print(onboard.render(rep))
+        if rep.get("next_actions"):
+            print("\n下一步：")
+            for x in rep["next_actions"]:
+                print("  - " + x)
+        return 0 if rep.get("verdict") in ("READY_WITH_LIMITS", "NEEDS_INPUT") else 1
+
     if a.cmd == "record":
         from . import recorder
         return recorder.main(a.args)

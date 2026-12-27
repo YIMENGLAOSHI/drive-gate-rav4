@@ -57,8 +57,11 @@
 pip install drive-gate            # PyPI: https://pypi.org/project/drive-gate/
 drive-gate check                  # 自检：三道校验门是否真的在拦东西
 drive-gate profiles               # 已带档案的车型与各自参数出处
-drive-gate auto --vin 1HGCM82633A004352    # 给具体一辆车出档案（换成你的 VIN）
+drive-gate onboard TOYOTA_RAV4_TSS2      # 车型适配 agent：档案 + 缺项清单 + 该谁补什么
+drive-gate onboard 1HGCM82633A004352     # 同上，直接给 VIN
 ```
+
+`onboard` 会把一条车从"身份"一路跑到"能不能交付"：vPIC 解身份 → opendbc 定位平台 → 核对 CAN 报文定义是否真的存在 → 取法规制动下界 → 查有没有可套用的实测 → 生成档案并过来路门 → 输出**缺项清单（每项标明由谁提供、怎么提供）**。整个过程的每一步都留指纹，可复核。平台对不上时会**明确拒绝**，不会塞一个"最像的"给你。
 
 | 入口 | 地址 |
 |---|---|

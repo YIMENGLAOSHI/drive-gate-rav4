@@ -44,7 +44,15 @@ def read_feed(path: str) -> tuple[dict, list[dict]]:
     return rows[0], rows[1:]
 
 
-def run(prof_path: str, feed_path: str, out_path: str = None) -> dict:
+def run(prof_path: str, feed_path: str, out_path: str = None, clock: str = "live") -> dict:
+    """逐帧裁决并产出链式回执。
+
+    clock="live"（默认）：不传 now_ms，由内核自己取当前时间，时龄≈0——这是回放
+      历史记录时的正确语义（否则一条昨天的记录会因为"太旧"被整批拒绝）。
+    clock="recorded"：用记录里的 ts_ms 作为时间基准，时龄真实参与判定；只有在
+      边采边算（实时影子）时才该用它，否则陈旧帧会被 AGE1/AGE2 拒绝——那是
+      我们想要的行为，不是 bug。
+    """
     if vehicleir is None:
         raise RuntimeError("需要 pip install vehicle-ir>=0.3.0")
     prof = profile_mod.load(prof_path)
@@ -65,12 +73,22 @@ def run(prof_path: str, feed_path: str, out_path: str = None) -> dict:
         }
         if fr.get("grade_deg") is not None:
             raw["grade_deg"] = fr["grade_deg"]
-        res = vehicleir.decide("car", raw, profile_override=kern, now_ms=int(fr.get("ts_ms", time.time() * 1000)))
+        # 之前这里无条件传 now_ms=time.time()，比内核内部取的时刻更早，年龄算成 -1ms
+        # 会被时钟门（AGE2）拒绝 —— 表现为偶发失败。现在把时钟语义显式化。
+        kw = {}
+        if clock == "recorded":
+            if fr.get("ts_ms") is None:
+                raise InputError("clock=recorded 需要每帧带 ts_ms")
+            kw["now_ms"] = int(fr["ts_ms"])
+        elif fr.get("ts_ms") is not None:
+            kw["now_ms"] = None
+        res = vehicleir.decide("car", raw, profile_override=kern, **kw)
         v, c = res["verdict"], res["command"]
         rec = {
             "seq": i,
             "source": header["source"],
             "data_class": data_class,
+        "clock": clock,
             "ts_ms": fr.get("ts_ms"),
             "input": raw,
             "verdict": {k: v.get(k) for k in ("stopping_distance_m", "margin_m", "mu_effective",
@@ -91,6 +109,7 @@ def run(prof_path: str, feed_path: str, out_path: str = None) -> dict:
     out = {
         "receipt_set": os.path.basename(feed_path),
         "data_class": data_class,
+        "clock": clock,
         "profile_id": prof["profile_id"],
         "provenance": prof.get("provenance"),
         "kernel_version": vehicleir.__version__,

@@ -223,21 +223,36 @@ def decode_vin(vin: str, timeout: float = 25.0) -> dict:
             "source": "NHTSA vPIC DecodeVinValues（美国联邦政府 VIN 库）"}
 
 
-def match_platform(plats: dict, make: str, model: str, year: int):
-    """把 VIN 解出的品牌/车型/年款对到 opendbc 平台。匹配不上就返回 None，不硬塞最像的。"""
+def match_platform(plats: dict, make: str, model: str, year: int) -> list:
+    """返回**全部**匹配候选 [(平台代码, 文档标题, 年款区间)]，由调用方决定取舍。
+
+    刻意不"挑一个最像的"就返回：歧义必须由人或 agent 显式消解，
+    否则一份用错平台的档案比没有档案更危险。
+    """
     def norm(s):
         return re.sub(r"[^a-z0-9]+", "", str(s).lower())
-    cand = []
+
+    out = []
     for code, p in plats.items():
         for d in p["docs"]:
             w = split_title(d.get("title", ""))
             if not w:
                 continue
-            if norm(w["make"]) in norm(make) or norm(make) in norm(w["make"]):
-                if norm(model).startswith(norm(w["model"])) or norm(w["model"]) in norm(model):
-                    if w["year_from"] <= (year or -1) <= w["year_to"]:
-                        cand.append((code, d["title"]))
-    return cand[0] if len(cand) == 1 else (cand, None)[0] if cand else None
+            mk_a, mk_b = norm(make), norm(w["make"])
+            if not (mk_a and mk_b and (mk_b in mk_a or mk_a in mk_b)):
+                continue
+            m_a, m_b = norm(model), norm(w["model"])
+            if not (m_a and m_b and (m_a.startswith(m_b) or m_b in m_a)):
+                continue
+            if w["year_from"] <= (year or -1) <= w["year_to"]:
+                out.append((code, d["title"], (w["year_from"], w["year_to"])))
+    # 同一平台可能有多条文档行，去重
+    seen, uniq = set(), []
+    for x in out:
+        if x[0] not in seen:
+            seen.add(x[0])
+            uniq.append(x)
+    return uniq
 
 
 def mass_from_vin(v: dict):
@@ -392,11 +407,16 @@ def main(argv=None) -> int:
         vinfo = decode_vin(a.vin)
         mass = mass_from_vin(vinfo)
         if not platform:
-            hit = match_platform(plats, vinfo["make"], vinfo["model"], vinfo["year"])
-            if not hit:
+            hits = match_platform(plats, vinfo["make"], vinfo["model"], vinfo["year"])
+            if not hits:
                 raise SystemExit("opendbc 里没有匹配 %s %s %s 的平台——匹配不上就停下，不硬塞“最像的”"
                                  % (vinfo["make"], vinfo["model"], vinfo["year"]))
-            platform = hit[0]
+            if len(hits) > 1:
+                print("该 VIN 命中多个平台，需人工消歧（不自动选第一个）：")
+                for c, t, yr in hits:
+                    print("   %-24s %s (%d-%d)" % (c, t, yr[0], yr[1]))
+                raise SystemExit("请用 drive-gate auto <平台代码> --vin <VIN> 指定其一")
+            platform = hits[0][0]
     prof = build(platform, root, mass=mass)
     if vinfo:
         prof["vehicle"] = "%s %s %s（VIN %s）" % (vinfo["make"], vinfo["model"], vinfo["year"], vinfo["vin"])

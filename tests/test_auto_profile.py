@@ -74,11 +74,13 @@ def test_title_splitter():
     assert A.split_title("comma body") == {}
 
 
-def test_match_refuses_forced_fit(fake_opendbc):
+def test_match_returns_candidates_never_auto_picks(fake_opendbc):
+    """匹配函数只列候选，由调用方消歧：返回 [] 表示没匹配上，绝不返回"最像的"。"""
     plats = A.parse_platforms(fake_opendbc)
-    assert A.match_platform(plats, "TOYOTA", "Testcar", 2003) is None      # 年款不在区间
-    assert A.match_platform(plats, "TOYOTA", "Testcar", 2020)[0] == "TOYOTA_X"
-    assert A.match_platform(plats, "HONDA", "Accord", 2020) is None        # 品牌不匹配也不硬塞
+    assert A.match_platform(plats, "TOYOTA", "Testcar", 2003) == []       # 年款不在区间
+    hits = A.match_platform(plats, "TOYOTA", "Testcar", 2020)
+    assert [h[0] for h in hits] == ["TOYOTA_X"]
+    assert A.match_platform(plats, "HONDA", "Accord", 2020) == []         # 品牌不匹配也不硬塞
 
 
 def test_mass_prefers_curb_then_gvwr_upper_bound():

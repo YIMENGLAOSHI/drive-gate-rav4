@@ -11,6 +11,7 @@ from . import (  # noqa: E402
     advisor,
     auto_profile,
     context,
+    onboard,
     profile,
     recorder,
     rlog,
@@ -18,5 +19,5 @@ from . import (  # noqa: E402
     shadow,
 )
 
-__all__ = ["__version__", "profile", "shadow", "advisor", "context",
+__all__ = ["__version__", "profile", "shadow", "advisor", "context", "onboard",
            "auto_profile", "segments", "rlog", "recorder"]
