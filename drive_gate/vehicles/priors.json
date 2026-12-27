@@ -1,0 +1,28 @@
+{
+ "priors": [
+  {
+   "field": "mu_gravel",
+   "profile_id": "urn:drive-gate:profile:rav4-2026-limited-awd",
+   "band": [
+    0.35,
+    0.6
+   ],
+   "kind": "heuristic_prior",
+   "provenance": "示例条目：通用工程文献知识的 LLM 召回（未实测）。正式使用前请用仪器实测替换，实测到位后先验自动升级为 derived_from_measured。",
+   "confidence": "low",
+   "issued": "2026-12-27"
+  },
+  {
+   "field": "mu_snow",
+   "profile_id": "urn:drive-gate:profile:rav4-2026-limited-awd",
+   "band": [
+    0.15,
+    0.35
+   ],
+   "kind": "heuristic_prior",
+   "provenance": "压实雪面文献区间（LLM 召回，未实测）",
+   "confidence": "low",
+   "_profile_context": "urn:drive-gate:profile:rav4-2026-limited-awd"
+  }
+ ]
+}

@@ -131,6 +131,13 @@ def main(argv=None) -> int:
     r = sub.add_parser("rlog", help="取一段公开真实记录并解析")
     r.add_argument("entry", nargs="?", help="database.json 里的段标识，或 平台名（自动取第一段）")
     r.add_argument("--opendbc")
+    pr = sub.add_parser("prior", help="知识先验通道：未实测路面的保守区间登记与升级")
+    pr.add_argument("action", choices=["list", "add", "sync"])
+    pr.add_argument("--surface", help="路面类型：wet/gravel/snow/mud/ice/gravel_loose")
+    pr.add_argument("--band", nargs=2, type=float, metavar=("下界", "上界"))
+    pr.add_argument("--source", help="知识来源说明（必填，写明是召回还是实测）")
+    pr.add_argument("--profile", help="车辆档案路径（默认随包 rav4_2026）")
+    pr.add_argument("--priors", help="先验登记簿路径（默认随包 vehicles/priors.json）")
     at = sub.add_parser("attribute", help="F7 归因 agent：回执 → 报警分桶 → 自动回归用例")
     at.add_argument("target", help="shadow 产物（receipt.json）或逐帧 JSONL")
     at.add_argument("--profile", help="车辆档案路径（默认随包的 rav4_2026）")
@@ -179,6 +186,30 @@ def main(argv=None) -> int:
         rep = rlog.analyze(od, entry, os.path.join(ROOT, "cache"))
         print(json.dumps(rep, ensure_ascii=False, indent=1))
         return 0
+    if a.cmd == "prior":
+        from . import prior
+        prof = profile.load(a.profile or os.path.join(profile.VEHICLES_DIR, "rav4_2026.json"))
+        pth = a.priors or prior.default_path()
+        if a.action == "list":
+            for e in prior.load_registry(pth, prof=prof):
+                print("%-12s band=%s status=%s\n             来源：%s"
+                      % (e["field"], e.get("band"), e.get("status", "applied"), e.get("provenance")))
+            return 0
+        if a.action == "add":
+            if not (a.surface and a.band and a.source):
+                print("需要 --surface --band 下界 上界 --source（来源必须写明是召回还是实测）", file=sys.stderr)
+                return 2
+            e = prior.register(pth, {"field": prior.SURFACE_FIELD[a.surface],
+                                     "profile_id": prof["profile_id"],
+                                     "band": a.band, "kind": "heuristic_prior",
+                                     "provenance": a.source, "confidence": "low"}, prof)
+            print("已登记先验：%s band=%s（下界将用于裁决，来源：%s）" % (e["field"], e["band"], e["provenance"]))
+            return 0
+        if a.action == "sync":
+            up = prior.sync_upgrades(pth, prof)
+            print("升级 %d 条：%s" % (len(up), up or "（无实测到位的先验）"))
+            return 0
+
     if a.cmd == "attribute":
         from . import attribution
         prof = a.profile or os.path.join(profile.VEHICLES_DIR, "rav4_2026.json")

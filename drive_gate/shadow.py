@@ -18,6 +18,7 @@ except ImportError:  # pragma: no cover - 环境缺包时给出可操作提示�
     vehicleir = None
 
 from . import profile as profile_mod
+from . import prior as prior_mod
 
 CONSERVATIVENESS = {"stop": 3, "evade": 2, "yield": 2, "slow": 2, "maintain": 1}
 
@@ -44,7 +45,8 @@ def read_feed(path: str) -> tuple[dict, list[dict]]:
     return rows[0], rows[1:]
 
 
-def run(prof_path: str, feed_path: str, out_path: str = None, clock: str = "live") -> dict:
+def run(prof_path: str, feed_path: str, out_path: str = None, clock: str = "live",
+        priors_path: str = None) -> dict:
     """逐帧裁决并产出链式回执。
 
     clock="live"（默认）：不传 now_ms，由内核自己取当前时间，时龄≈0——这是回放
@@ -62,13 +64,42 @@ def run(prof_path: str, feed_path: str, out_path: str = None, clock: str = "live
     # 防止把演示回执当成车上跑出来的东西
     data_class = "vehicle" if header["source"] in ("can", "device") else "fixture"
 
+    registry = prior_mod.load_registry(priors_path, prof=prof)
+    priors_applied, priors_upgraded = [], []
+
     prev = "GENESIS"
     receipts = []
     for i, fr in enumerate(frames):
+        # μ 解析顺序：帧内 → 档案该表面实测（先验自动升级）→ 先验 band 下界 → 拒绝裁决。
+        # 拒绝也是审计事件：PriorError 会被下面的门拒分支记进链。
+        try:
+            mu = prior_mod.resolve(prof, fr.get("surface"), fr.get("friction_mu"), registry)
+        except Exception as e:
+            rec = {
+                "seq": i,
+                "source": header["source"],
+                "data_class": data_class,
+                "clock": clock,
+                "ts_ms": fr.get("ts_ms"),
+                "input": {k: fr.get(k) for k in ("speed_kmh", "distance_m", "surface") if k in fr},
+                "verdict": None,
+                "action_kernel": "rejected",
+                "action_advisory": "rejected",
+                "command_payload_keys": [],
+                "guards": {},
+                "explain": str(e),
+                "reject_reason": type(e).__name__ + ": " + str(e)[:200],
+                "unknown_model_fields": profile_mod.unknown_fields(prof),
+                "prev_fp": prev,
+            }
+            rec["fp"] = _fp({k: rec[k] for k in rec if k != "fp"})
+            prev = rec["fp"]
+            receipts.append(rec)
+            continue
         raw = {
             "speed_kmh": fr["speed_kmh"],
             "distance_m": fr["distance_m"],
-            "friction_mu": fr.get("friction_mu", prof["measured"]["mu_long_dry"]["value"]),
+            "friction_mu": mu["mu_used"],
             "mass_kg": fr.get("mass_kg", kern["mass_kg"]),
         }
         if fr.get("grade_deg") is not None:
@@ -115,7 +146,11 @@ def run(prof_path: str, feed_path: str, out_path: str = None, clock: str = "live
             "data_class": data_class,
         "clock": clock,
             "ts_ms": fr.get("ts_ms"),
+            "surface": fr.get("surface"),
             "input": raw,
+            "mu_provenance": mu["provenance"],
+            "mu_band": mu.get("band"),
+            "mu_prior_status": mu.get("status"),
             "verdict": {k: v.get(k) for k in ("stopping_distance_m", "margin_m", "mu_effective",
                                               "a_max_mps2", "reaction_distance_m", "severity",
                                               "snapshot_age_ms", "required_action_class")},
@@ -135,6 +170,8 @@ def run(prof_path: str, feed_path: str, out_path: str = None, clock: str = "live
         "receipt_set": os.path.basename(feed_path),
         "data_class": data_class,
         "clock": clock,
+        "priors_applied": sorted({r["mu_provenance"] for r in receipts if r.get("mu_prior_status") == "applied"}),
+        "priors_upgraded": sorted({r["mu_provenance"] for r in receipts if r.get("mu_prior_status") == "upgraded"}),
         "n_rejected": sum(1 for r in receipts if r["action_kernel"] == "rejected"),
         "profile_id": prof["profile_id"],
         "provenance": prof.get("provenance"),
