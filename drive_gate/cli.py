@@ -34,7 +34,7 @@ def cmd_check(argv) -> int:
     bad = 0
 
     print("1) 来路门：无出处的数字必须被拒")
-    files = [f for f in sorted(os.listdir(VEH)) if f.endswith(".json") and f != "measured_overrides.json"]
+    files = [os.path.basename(f) for f in profile.profile_files(VEH)]
     n = 0
     for f in files:
         prof = profile.load(os.path.join(VEH, f))
@@ -91,7 +91,7 @@ def cmd_check(argv) -> int:
 
 
 def cmd_profiles(argv) -> int:
-    files = [f for f in sorted(os.listdir(VEH)) if f.endswith(".json") and f != "measured_overrides.json"]
+    files = [os.path.basename(f) for f in profile.profile_files(VEH)]
     print("%-26s %-8s %-9s %-8s %-7s %s" % ("档案", "sim_only", "制动m/s²", "来源", "包门控", "质量"))
     for f in files:
         p = json.load(open(os.path.join(VEH, f), encoding="utf-8"))

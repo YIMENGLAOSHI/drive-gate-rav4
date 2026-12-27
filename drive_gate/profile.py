@@ -96,3 +96,16 @@ MEASURED_OVERRIDES = os.path.join(VEHICLES_DIR, "measured_overrides.json")
 
 def default_dir() -> str:
     return VEHICLES_DIR
+
+
+# vehicles/ 目录里除档案外还住着登记簿类文件（先验登记簿、实测覆盖表）。
+# 它们不是车辆档案——被当档案解析会让来路门误报"measured 为空"（CI 实际踩到）。
+NON_PROFILE_FILES = {"measured_overrides.json", "priors.json"}
+
+
+def profile_files(directory: str = None) -> list:
+    d = directory or VEHICLES_DIR
+    return sorted(
+        os.path.join(d, f) for f in os.listdir(d)
+        if f.endswith(".json") and f not in NON_PROFILE_FILES
+    )
