@@ -69,11 +69,11 @@ drive-gate prior list   # 查看已登记先验与升级状态
 
 | 入口 | 地址 |
 |---|---|
-| PyPI | https://pypi.org/project/drive-gate/0.1.0/ |
-| GitHub Release（含**离线压缩包**，15 个 wheel，断网可装） | https://github.com/YIMENGLAOSHI/drive-gate-rav4/releases/tag/v0.1.0 |
+| PyPI | https://pypi.org/project/drive-gate/0.3.0/ |
+| GitHub Release（含**离线压缩包**，15 个 wheel，断网可装） | https://github.com/YIMENGLAOSHI/drive-gate-rav4/releases/tag/v0.3.0 |
 | Zenodo（可引用 DOI） | https://doi.org/10.5281/zenodo.25658621 |
 
-内网装机：解压 `drive-gate-0.1.0-offline-bundle.zip` → `pip install --no-index --find-links . drive-gate` → `drive-gate check`。
+内网装机：解压 `drive-gate-0.3.0-offline-bundle.zip` → `pip install --no-index --find-links . drive-gate` → `drive-gate check`。
 注意：离线包内的编译依赖是 **cp312 / win_amd64**；Linux 产线请在对应环境重打一次同一条命令即可。
 
 ---
