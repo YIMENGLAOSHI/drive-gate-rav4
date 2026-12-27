@@ -10,6 +10,7 @@ __version__ = "0.2.0"
 from . import (  # noqa: E402
     advisor,
     auto_profile,
+    attribution,
     context,
     onboard,
     profile,
@@ -19,5 +20,5 @@ from . import (  # noqa: E402
     shadow,
 )
 
-__all__ = ["__version__", "profile", "shadow", "advisor", "context", "onboard",
+__all__ = ["__version__", "profile", "shadow", "advisor", "context", "onboard", "attribution",
            "auto_profile", "segments", "rlog", "recorder"]

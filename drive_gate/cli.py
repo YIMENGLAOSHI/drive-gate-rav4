@@ -131,6 +131,12 @@ def main(argv=None) -> int:
     r = sub.add_parser("rlog", help="取一段公开真实记录并解析")
     r.add_argument("entry", nargs="?", help="database.json 里的段标识，或 平台名（自动取第一段）")
     r.add_argument("--opendbc")
+    at = sub.add_parser("attribute", help="F7 归因 agent：回执 → 报警分桶 → 自动回归用例")
+    at.add_argument("target", help="shadow 产物（receipt.json）或逐帧 JSONL")
+    at.add_argument("--profile", help="车辆档案路径（默认随包的 rav4_2026）")
+    at.add_argument("--emit-tests", metavar="DIR", help="把回归用例追加到该目录（CI 常驻执行）")
+    at.add_argument("--llm", action="store_true", help="允许模型写一段叙述（环境变量 DRIVE_GATE_LLM 配置端点）")
+    at.add_argument("--out", help="归因报告输出目录")
     o = sub.add_parser("onboard", help="车型适配 agent：VIN/平台 → 档案 + 缺项清单 + 步骤链")
     o.add_argument("target", help="17 位 VIN 或 opendbc 平台代码")
     o.add_argument("--opendbc", help="opendbc 仓库路径（或环境变量 OPENDBC）")
@@ -173,6 +179,18 @@ def main(argv=None) -> int:
         rep = rlog.analyze(od, entry, os.path.join(ROOT, "cache"))
         print(json.dumps(rep, ensure_ascii=False, indent=1))
         return 0
+    if a.cmd == "attribute":
+        from . import attribution
+        prof = a.profile or os.path.join(profile.VEHICLES_DIR, "rav4_2026.json")
+        rep = attribution.attribute(a.target, prof, emit_tests=a.emit_tests, llm=a.llm)
+        print(attribution.render(rep))
+        if a.out:
+            os.makedirs(a.out, exist_ok=True)
+            out = os.path.join(a.out, "attribution-%s.json" % rep["chain_head"][:10])
+            json.dump(rep, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            print("报告已写", out)
+        return 0
+
     if a.cmd == "onboard":
         from . import onboard
         od = a.opendbc or os.environ.get("OPENDBC")

@@ -82,7 +82,32 @@ def run(prof_path: str, feed_path: str, out_path: str = None, clock: str = "live
             kw["now_ms"] = int(fr["ts_ms"])
         elif fr.get("ts_ms") is not None:
             kw["now_ms"] = None
-        res = vehicleir.decide("car", raw, profile_override=kern, **kw)
+        try:
+            res = vehicleir.decide("car", raw, profile_override=kern, **kw)
+        except Exception as e:
+            # 被校验门拒掉的帧（时钟门、数据门…）本身就是审计事件：
+            # 归因层需要知道"有多少帧、因为什么被拒"，所以记进链里而不是崩掉整条记录。
+            rec = {
+                "seq": i,
+                "source": header["source"],
+                "data_class": data_class,
+                "clock": clock,
+                "ts_ms": fr.get("ts_ms"),
+                "input": raw,
+                "verdict": None,
+                "action_kernel": "rejected",
+                "action_advisory": "rejected",
+                "command_payload_keys": [],
+                "guards": {},
+                "explain": str(e),
+                "reject_reason": type(e).__name__ + ": " + str(e)[:200],
+                "unknown_model_fields": profile_mod.unknown_fields(prof),
+                "prev_fp": prev,
+            }
+            rec["fp"] = _fp({k: rec[k] for k in rec if k != "fp"})
+            prev = rec["fp"]
+            receipts.append(rec)
+            continue
         v, c = res["verdict"], res["command"]
         rec = {
             "seq": i,
@@ -110,6 +135,7 @@ def run(prof_path: str, feed_path: str, out_path: str = None, clock: str = "live
         "receipt_set": os.path.basename(feed_path),
         "data_class": data_class,
         "clock": clock,
+        "n_rejected": sum(1 for r in receipts if r["action_kernel"] == "rejected"),
         "profile_id": prof["profile_id"],
         "provenance": prof.get("provenance"),
         "kernel_version": vehicleir.__version__,

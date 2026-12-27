@@ -7,3 +7,6 @@ config/feeds.json
 build/
 *.egg-info/
 dist/
+runs_*.jsonl
+*.receipt.json
+attribution-*.json
