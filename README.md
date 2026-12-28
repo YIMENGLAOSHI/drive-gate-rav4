@@ -6,6 +6,24 @@
 
 ---
 
+## 开盒即用（30 秒）
+
+**联网环境**（任何 OS，Python ≥3.10）：
+
+```bash
+pip install drive-gate
+drive-gate check      # 三道门自检：每道都必须证明它会拦东西
+drive-gate profiles   # 已入库车型与参数来路
+```
+
+**内网 / 断网产线**：到下方 Release 下载 `drive-gate-<ver>-offline-bundle.zip`（15 个 wheel），
+`pip install --no-index --find-links . drive-gate` 后同样跑 `drive-gate check`。
+
+> 0.3.1 起，Windows GBK 控制台（顾客默认代码页 936）首碰不再因中文表头崩——
+> 回归测试 `tests/test_cli_gbk_console.py` 双向锁死（修复前必红、修复后必绿）。
+
+---
+
 ## 能干什么（功能清单）
 
 | 能力 | 表现 |
@@ -69,11 +87,11 @@ drive-gate prior list   # 查看已登记先验与升级状态
 
 | 入口 | 地址 |
 |---|---|
-| PyPI | https://pypi.org/project/drive-gate/0.3.0/ |
-| GitHub Release（含**离线压缩包**，15 个 wheel，断网可装） | https://github.com/YIMENGLAOSHI/drive-gate-rav4/releases/tag/v0.3.0 |
+| PyPI | https://pypi.org/project/drive-gate/0.3.1/ |
+| GitHub Release（含**离线压缩包**，15 个 wheel，断网可装） | https://github.com/YIMENGLAOSHI/drive-gate-rav4/releases/tag/v0.3.1 |
 | Zenodo（可引用 DOI） | https://doi.org/10.5281/zenodo.25658621 |
 
-内网装机：解压 `drive-gate-0.3.0-offline-bundle.zip` → `pip install --no-index --find-links . drive-gate` → `drive-gate check`。
+内网装机：解压 `drive-gate-0.3.1-offline-bundle.zip` → `pip install --no-index --find-links . drive-gate` → `drive-gate check`。
 注意：离线包内的编译依赖是 **cp312 / win_amd64**；Linux 产线请在对应环境重打一次同一条命令即可。
 
 ---

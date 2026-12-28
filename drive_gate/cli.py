@@ -110,6 +110,13 @@ def cmd_profiles(argv) -> int:
 
 
 def main(argv=None) -> int:
+    # 0.3.1：Windows 顾客控制台默认 GBK，中文表头/√ 符会 UnicodeEncodeError 崩首碰。
+    # 入口统一钉 utf-8（errors=replace 只影响不可映射的输出侧，数值与判定不动）。
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
     ap = argparse.ArgumentParser(prog="drive-gate", description="有出处的物理量 + 只能说话的 LLM")
     ap.add_argument("--version", action="version", version="drive-gate " + __version__)
     sub = ap.add_subparsers(dest="cmd", required=True)
